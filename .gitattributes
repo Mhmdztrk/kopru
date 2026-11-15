@@ -1,0 +1,9 @@
+# Satır sonları: kabuk betikleri her yerde LF, Windows betikleri CRLF
+* text=auto
+gradlew text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.ico binary
+*.jar binary

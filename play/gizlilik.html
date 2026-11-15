@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Köprü Gizlilik Politikası</title>
+<meta name="description" content="Köprü, Köprü TV ve Köprü masaüstü programının gizlilik politikası.">
+<style>
+  :root {
+    --bg: #F4FBF9;
+    --surface: #FFFFFF;
+    --text: #161D1C;
+    --muted: #3F4947;
+    --line: #D5E0DD;
+    --accent: #006B66;
+    --accent-soft: #CCE8E5;
+    --mark: #FFE08A;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0E1514;
+      --surface: #1A2120;
+      --text: #DDE4E2;
+      --muted: #BEC9C6;
+      --line: #2C3533;
+      --accent: #4FDAD1;
+      --accent-soft: #00504C;
+      --mark: #6B5600;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 16px 64px; }
+  header { margin-bottom: 28px; }
+  .brand { display: flex; align-items: center; gap: 12px; color: var(--accent); font-weight: 600; }
+  .brand svg { width: 40px; height: 40px; flex: none; }
+  h1 { font-size: 30px; line-height: 1.25; margin: 14px 0 6px; }
+  h2 { font-size: 20px; margin: 36px 0 10px; }
+  .meta { color: var(--muted); margin: 0; }
+  nav { margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap; }
+  nav a {
+    color: var(--accent); text-decoration: none; border: 1px solid var(--line);
+    border-radius: 999px; padding: 4px 14px; background: var(--surface);
+  }
+  .summary {
+    background: var(--accent-soft); border-radius: 16px; padding: 18px 22px; margin: 8px 0 0;
+  }
+  .summary ul { margin: 0; padding-left: 20px; }
+  .summary li { margin: 4px 0; }
+  .table { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: 0; }
+  th { color: var(--muted); font-weight: 600; }
+  p, li { color: var(--text); }
+  .fill { background: var(--mark); padding: 0 4px; border-radius: 4px; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 56px 0 8px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 256 256" aria-hidden="true">
+      <rect width="256" height="256" rx="56" fill="#0FB5AE"/>
+      <g transform="translate(21 22.5) scale(0.835)">
+        <path fill="#06262B" d="M28.72,116A100,100 0 0,1 227.28,116L188.83,116A62,62 0 0,0 67.17,116Z"/>
+        <path fill="#06262B" d="M38.92,145.5H217.08A6.5,6.5 0 0,1 217.08,158.5H38.92A6.5,6.5 0 0,1 38.92,145.5ZM48.27,170.5H116A6.5,6.5 0 0,1 116,183.5H48.27A6.5,6.5 0 0,1 48.27,170.5ZM140,170.5H207.73A6.5,6.5 0 0,1 207.73,183.5H140A6.5,6.5 0 0,1 140,170.5Z"/>
+        <path fill="#0A7F7A" d="M84,195.5H172A6.5,6.5 0 0,1 172,208.5H84A6.5,6.5 0 0,1 84,195.5Z"/>
+      </g>
+    </svg>
+    Köprü
+  </div>
+  <h1>Gizlilik Politikası</h1>
+  <p class="meta">Son güncelleme: 8 Kasım 2026</p>
+  <nav><a href="#tr">Türkçe</a><a href="#en">English</a></nav>
+</header>
+
+<section id="tr">
+  <p>Bu politika şu uygulamalar için geçerlidir: <strong>Köprü</strong> (Android, <code>app.kopru</code>), <strong>Köprü TV</strong>
+    (Android TV / Google TV, <code>app.kopru.tv</code>) ve <strong>Köprü masaüstü programı</strong> (Windows).
+    Uygulamaları geliştiren: <strong>Sakurra Soft</strong>.</p>
+
+  <div class="summary">
+    <ul>
+      <li>Hesap yok, reklam yok, analiz ya da takip yok.</li>
+      <li>Verileriniz geliştiriciye ya da başka bir kişi veya şirkete gönderilmez, satılmaz, paylaşılmaz.</li>
+      <li>Veriler yalnızca sizin eşleştirdiğiniz cihazlar arasında, şifreli bağlantıyla aktarılır.</li>
+      <li>Hassas özellikler kapalı başlar. Açmadan önce ne yapıldığı anlatılır ve onayınız istenir.</li>
+    </ul>
+  </div>
+
+  <h2>Hangi veriler, ne zaman ve nereye gider</h2>
+  <p>Köprü, telefonunuzu kendi bilgisayarınıza ve televizyonunuza bağlar. Aşağıdaki veriler yalnızca siz ilgili özelliği
+    kullandığınızda okunur ve yalnızca sizin eşleştirdiğiniz cihaza gider.</p>
+  <div class="table">
+    <table>
+      <thead><tr><th>Veri</th><th>Ne zaman</th><th>Nereye</th></tr></thead>
+      <tbody>
+        <tr><td>Mikrofon sesi</td><td>Telefonu bilgisayarın mikrofonu olarak kullanırken</td><td>Eşleşmiş bilgisayar</td></tr>
+        <tr><td>Kamera görüntüsü ve fotoğraf</td><td>Telefonu web kamerası olarak kullanırken</td><td>Eşleşmiş bilgisayar</td></tr>
+        <tr><td>Dosyalar</td><td>Siz bir dosya gönderdiğinizde ya da bir klasörü paylaştığınızda</td><td>Eşleşmiş bilgisayar ya da telefon</td></tr>
+        <tr><td>Pano içeriği</td><td>Siz gönderdiğinizde ya da pano eşitleme açıksa</td><td>Eşleşmiş bilgisayar ya da telefon</td></tr>
+        <tr><td>Bildirimler (uygulama adı, başlık, metin)</td><td>Bildirim erişimi verdiyseniz</td><td>Eşleşmiş bilgisayar</td></tr>
+        <tr><td>Gelen aramanın numarası</td><td>"Gelen aramayı bilgisayarda göster" açıksa. Geçmiş aramalar okunmaz.</td><td>Eşleşmiş bilgisayar</td></tr>
+        <tr><td>SMS'ler (gönderen, metin, tarih) ve bilgisayardan yazılan SMS'in gönderilmesi</td><td>"SMS'leri bilgisayardan okuyup gönder" açıksa</td><td>Eşleşmiş bilgisayar</td></tr>
+        <tr><td>Rehberdeki adlar ve numaralar</td><td>"Rehberdeki adları bilgisayarda göster" açıksa</td><td>Eşleşmiş bilgisayar</td></tr>
+        <tr><td>Bilgisayar ekranının görüntüsü</td><td>Telefonda bilgisayar ekranını açtığınızda</td><td>Bilgisayardan eşleşmiş telefona</td></tr>
+        <tr><td>Televizyon ekranının görüntüsü</td><td>Köprü TV'de ekran paylaşımına izin verdiğinizde</td><td>Eşleşmiş telefon ya da bilgisayar</td></tr>
+        <tr><td>Bilgisayarın fare ve klavye girdisi</td><td>"Bilgisayarın faresi ve klavyesiyle kullan" açıksa</td><td>Telefonda uygulanır. Ekrandaki içerik okunmaz, kaydedilmez, gönderilmez.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Arama, SMS ve rehber bilgileri bilgisayarda yalnızca bellekte tutulur, diske yazılmaz. Telefondaki
+    "Bilgisayardaki kopyaları sil" düğmesiyle hemen silinebilir.</p>
+
+  <h2>İzinler</h2>
+  <ul>
+    <li><strong>Mikrofon, kamera:</strong> telefonu bilgisayarın mikrofonu ve web kamerası yapmak; kamera ayrıca eşleşme QR kodunu okumak için.</li>
+    <li><strong>Bluetooth, ağ:</strong> bilgisayara ve televizyona bağlanmak.</li>
+    <li><strong>Bildirim erişimi:</strong> telefon bildirimlerini bilgisayarda göstermek.</li>
+    <li><strong>Telefon durumu ve arama kaydı:</strong> telefon çaldığında arayan numarayı bilgisayarda göstermek (Android arayan numarayı ancak bu izinle verir).</li>
+    <li><strong>SMS okuma ve gönderme:</strong> SMS'leri bilgisayarda okumak ve bilgisayardan cevap yazmak.</li>
+    <li><strong>Rehber:</strong> arama ve SMS'lerde numara yerine kişinin adını göstermek.</li>
+    <li><strong>Erişilebilirlik hizmeti:</strong> bilgisayarın faresi ve klavyesiyle telefona dokunmak ve yazı yazmak.</li>
+    <li><strong>Ekran kaydı (Köprü TV):</strong> televizyon ekranını eşleşmiş telefon ve bilgisayarda göstermek.</li>
+  </ul>
+  <p>Bu izinler yalnızca ilgili özelliği açtığınızda istenir. İstediğiniz zaman Android ayarlarından geri alabilirsiniz.</p>
+
+  <h2>Bağlantı ve güvenlik</h2>
+  <ul>
+    <li>Cihazlar bir kez QR kod ya da eşleşme koduyla eşleşir. Bağlantılar TLS ile şifrelenir ve cihazlar birbirinin
+      sertifikasını doğrular. Eşleşmemiş bir cihaz bağlanamaz.</li>
+    <li>İnternet üzerinden bağlanma isteğe bağlıdır ve kullanıcının kendi kurduğu bir tünel (ör. Cloudflare) üzerinden geçer.
+      İçerik uçtan uca şifreli olduğu için aradaki hizmet içeriği göremez.</li>
+    <li>Google TV kumandası, televizyonun kendi kumanda hizmetine ev ağınızda doğrudan bağlanır.</li>
+  </ul>
+
+  <h2>Cihazda saklananlar</h2>
+  <p>Eşleşme bilgileri (anahtarlar ve sertifikalar) ve ayarlar yalnızca kendi cihazlarınızda saklanır. Uygulamayı
+    kaldırdığınızda silinir. Masaüstü programı bir hata olursa bilgisayarınıza yerel bir hata kaydı yazar; bu kayıt hiçbir
+    yere gönderilmez.</p>
+
+  <h2>Çocuklar</h2>
+  <p>Köprü çocuklara yönelik değildir ve bilerek çocuklardan veri toplamaz.</p>
+
+  <h2>Haklarınız</h2>
+  <p>Verileriniz geliştiricide bulunmadığı için silinecek ya da teslim edilecek bir kayıt da yoktur. Özellikleri
+    kapatarak, bilgisayardaki kopyaları silerek ve uygulamayı kaldırarak tüm verileri silebilirsiniz.</p>
+
+  <h2>Değişiklikler ve iletişim</h2>
+  <p>Bu politika değişirse bu sayfa güncellenir ve tarih değişir. Sorularınız için:
+    <span class="fill">[iletişim e-postası]</span></p>
+</section>
+
+<hr>
+
+<section id="en" lang="en">
+  <h1>Privacy Policy</h1>
+  <p class="meta">Last updated: November 8, 2026</p>
+  <p>This policy covers <strong>Köprü</strong> (Android, <code>app.kopru</code>), <strong>Köprü TV</strong>
+    (Android TV / Google TV, <code>app.kopru.tv</code>) and the <strong>Köprü desktop app</strong> (Windows),
+    developed by <strong>Sakurra Soft</strong>.</p>
+
+  <div class="summary">
+    <ul>
+      <li>No account, no ads, no analytics or tracking.</li>
+      <li>Your data is never sent to the developer or any third party, and is never sold or shared.</li>
+      <li>Data only travels between the devices you paired, over an encrypted connection.</li>
+      <li>Sensitive features are off by default. Before you turn one on, the app explains what it does and asks for your consent.</li>
+    </ul>
+  </div>
+
+  <h2>What data, when, and where it goes</h2>
+  <div class="table">
+    <table>
+      <thead><tr><th>Data</th><th>When</th><th>Where</th></tr></thead>
+      <tbody>
+        <tr><td>Microphone audio</td><td>While you use the phone as the PC's microphone</td><td>Your paired PC</td></tr>
+        <tr><td>Camera video and photos</td><td>While you use the phone as a webcam</td><td>Your paired PC</td></tr>
+        <tr><td>Files</td><td>When you send a file or share a folder</td><td>Your paired PC or phone</td></tr>
+        <tr><td>Clipboard</td><td>When you send it, or if clipboard sync is on</td><td>Your paired PC or phone</td></tr>
+        <tr><td>Notifications (app name, title, text)</td><td>If you grant notification access</td><td>Your paired PC</td></tr>
+        <tr><td>Incoming caller's number</td><td>If "Show incoming calls on the computer" is on. Call history is not read.</td><td>Your paired PC</td></tr>
+        <tr><td>SMS (sender, text, date) and sending SMS written on the PC</td><td>If "Read and send SMS from the computer" is on</td><td>Your paired PC</td></tr>
+        <tr><td>Contact names and numbers</td><td>If "Show contact names on the computer" is on</td><td>Your paired PC</td></tr>
+        <tr><td>PC screen image</td><td>When you open the PC screen on the phone</td><td>From the PC to your paired phone</td></tr>
+        <tr><td>TV screen image</td><td>When you allow screen sharing in Köprü TV</td><td>Your paired phone or PC</td></tr>
+        <tr><td>PC mouse and keyboard input</td><td>If "Use with the computer's mouse and keyboard" is on</td><td>Applied on the phone. Screen content is not read, stored or sent.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Calls, SMS and contacts are kept only in the PC's memory, never written to disk, and can be wiped at once with
+    "Wipe copies on the computer" on the phone.</p>
+
+  <h2>Permissions</h2>
+  <p>Microphone and camera (microphone/webcam, QR pairing), Bluetooth and network (connecting to your PC and TV),
+    notification access (showing phone notifications on the PC), phone state and call log (showing the incoming caller on
+    the PC; Android only provides the number with this permission), SMS read/send (reading and replying to texts from the
+    PC), contacts (showing names instead of numbers), accessibility service (tapping and typing on the phone with the PC's
+    mouse and keyboard) and screen capture in Köprü TV (showing the TV screen on your paired devices). Each permission is
+    requested only when you turn on the related feature and can be revoked at any time in Android settings.</p>
+
+  <h2>Connection and security</h2>
+  <p>Devices pair once with a QR code or pairing code. Connections are encrypted with TLS and devices verify each other's
+    certificate; unpaired devices cannot connect. Connecting over the internet is optional and goes through a tunnel set up
+    by the user (for example Cloudflare); the content is end-to-end encrypted, so the service in between cannot read it.
+    The Google TV remote connects directly to the TV's own remote service on your home network.</p>
+
+  <h2>Stored on your devices</h2>
+  <p>Pairing data (keys, certificates) and settings are stored only on your own devices and are removed when you uninstall
+    the app. If an error occurs, the desktop app writes a local error log on your PC that is never sent anywhere.</p>
+
+  <h2>Children</h2>
+  <p>Köprü is not directed at children and does not knowingly collect data from children.</p>
+
+  <h2>Your rights</h2>
+  <p>The developer holds none of your data, so there is nothing to delete or export on our side. You can remove all data by
+    turning features off, wiping the copies on the PC and uninstalling the app.</p>
+
+  <h2>Changes and contact</h2>
+  <p>If this policy changes, this page and its date are updated. Questions: <span class="fill">[contact email]</span></p>
+</section>
+
+</main>
+</body>
+</html>

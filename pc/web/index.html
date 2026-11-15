@@ -1,0 +1,589 @@
+﻿<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Köprü</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f4f1;
+    --fg: #1b1b19;
+    --muted: #65655f;
+    --track: #dcdcd6;
+    --idle-bg: #1b1b19;
+    --idle-fg: #ffffff;
+    --live: #c62f1b;
+    --warn: #8a5a00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131311;
+      --fg: #f3f3ef;
+      --muted: #a2a29a;
+      --track: #30302c;
+      --idle-bg: #f3f3ef;
+      --idle-fg: #131311;
+      --live: #e8553f;
+      --warn: #e0a83c;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--fg);
+    font: 17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .tabs { display: flex; gap: 4px; padding: 12px 16px 0; }
+  .tabs button {
+    flex: 1;
+    min-height: 44px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .tabs button[aria-selected="true"] { border-bottom-color: var(--fg); color: var(--fg); }
+  [hidden] { display: none !important; }
+  #pc { flex: 1; display: grid; gap: 20px; align-content: start; width: min(100%, 460px); margin: 0 auto; padding: 20px 16px 32px; }
+  #pc h2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; color: var(--muted); }
+  .rows { display: grid; gap: 12px; }
+  .row-head { display: flex; justify-content: space-between; gap: 12px; }
+  .row-head span:last-child { color: var(--muted); text-align: right; }
+  .row .meter { margin-top: 6px; }
+  .row .meter div { transform: scaleX(var(--row-level, 0)); }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .actions button {
+    min-height: 48px;
+    padding: 8px;
+    border: 1px solid var(--muted);
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  #control-message { margin: 0; min-height: 1.45em; font-weight: 600; }
+  #control-message[data-kind="error"] { color: var(--live); }
+  main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 36px;
+    padding: 24px 24px calc(24px + env(safe-area-inset-bottom));
+    text-align: center;
+  }
+  h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  .control { position: relative; width: 176px; height: 176px; }
+  .ring {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: var(--live);
+    opacity: 0;
+    transform: scale(calc(1 + var(--level, 0) * 0.42));
+    transition: transform 60ms linear;
+  }
+  .live .ring { opacity: 0.22; }
+  .control button {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--idle-bg);
+    color: var(--idle-fg);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .live .control button { background: var(--live); color: #fff; }
+  button:disabled { opacity: 0.55; cursor: default; }
+  button:focus-visible, select:focus-visible { outline: 3px solid var(--fg); outline-offset: 4px; }
+  .control button svg { width: 44px; height: 44px; }
+  .options { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: center; }
+  .mute, select {
+    min-height: 44px;
+    border: 1px solid var(--muted);
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+  }
+  .mute { padding: 0 18px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+  .mute[aria-pressed="true"] { background: var(--warn); border-color: var(--warn); color: var(--bg); }
+  select { padding: 0 8px; }
+  .quality { display: flex; align-items: center; gap: 8px; }
+  .readout { width: min(100%, 300px); display: grid; gap: 14px; }
+  #status { margin: 0; min-height: 3em; }
+  #status[data-kind="error"] { color: var(--live); font-weight: 600; }
+  #status[data-kind="warn"] { color: var(--warn); font-weight: 600; }
+  .meter { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
+  .meter div {
+    height: 100%;
+    background: var(--fg);
+    transform-origin: left;
+    transform: scaleX(var(--level, 0));
+  }
+  .hint { margin: 0; color: var(--muted); font-size: 15px; }
+</style>
+</head>
+<body>
+<nav class="tabs" role="tablist" aria-label="Bölümler">
+  <button id="tab-mic" type="button" role="tab" aria-selected="true" aria-controls="app">Mikrofon</button>
+  <button id="tab-pc" type="button" role="tab" aria-selected="false" aria-controls="pc">Bilgisayar</button>
+</nav>
+<section id="pc" role="tabpanel" hidden>
+  <p id="control-message" role="status"></p>
+  <div id="control-status" class="rows"></div>
+  <div id="control-actions" class="rows"></div>
+</section>
+<main id="app">
+  <h1>Köprü</h1>
+  <div class="control">
+    <div class="ring" aria-hidden="true"></div>
+    <button id="toggle" type="button" aria-pressed="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="9" y="3" width="6" height="11" rx="3"/>
+        <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>
+      </svg>
+      <span id="label">Başlat</span>
+    </button>
+  </div>
+  <div class="readout">
+    <p id="status" role="status">Başlamak için dokunun.</p>
+    <div class="meter" aria-hidden="true"><div></div></div>
+    <div class="options">
+      <button id="mute" class="mute" type="button" aria-pressed="false" hidden>Sessize al</button>
+      <label class="quality">Kalite
+        <select id="quality">
+          <option value="48000">Yüksek</option>
+          <option value="24000">Normal</option>
+          <option value="16000">Düşük</option>
+        </select>
+      </label>
+    </div>
+    <p class="hint">Ekran açık kalmalı. Telefon kilitlenirse ses kesilebilir.</p>
+  </div>
+</main>
+
+<script>
+  const root = document.getElementById('app');
+  const button = document.getElementById('toggle');
+  const label = document.getElementById('label');
+  const statusText = document.getElementById('status');
+  const muteButton = document.getElementById('mute');
+  const qualitySelect = document.getElementById('quality');
+  const token = encodeURIComponent(new URLSearchParams(location.search).get('t') || '');
+
+  const CONNECTED = 'Bilgisayara ses gidiyor.';
+  const MUTED = 'Sessize alındı.';
+  const QUALITY_KEY = 'kalite';
+  const MAX_QUEUED_CHUNKS = 25;
+
+  let active = false;
+  let muted = false;
+  let audio = null;
+  let stream = null;
+  let node = null;
+  let wakeLock = null;
+  let level = 0;
+
+  let socket = null;
+  let socketOpened = false;
+  let socketFailures = 0;
+  let useHttp = false;
+  let sessionId = '';
+  let queue = [];
+  let flushing = false;
+
+  function setStatus(text, kind) {
+    statusText.textContent = text;
+    statusText.dataset.kind = kind || '';
+  }
+
+  function setLevel(value) {
+    root.style.setProperty('--level', value.toFixed(3));
+  }
+
+  function setLive(live) {
+    root.classList.toggle('live', live);
+    button.setAttribute('aria-pressed', String(live));
+    label.textContent = live ? 'Durdur' : 'Başlat';
+    muteButton.hidden = !live;
+    qualitySelect.disabled = live;
+  }
+
+  function showMuted(value) {
+    muted = value;
+    muteButton.setAttribute('aria-pressed', String(value));
+    muteButton.textContent = value ? 'Sesi aç' : 'Sessize al';
+    if (active) setStatus(value ? MUTED : CONNECTED);
+  }
+
+  function connectSocket() {
+    if (!active || useHttp) return;
+
+    socketOpened = false;
+    const url = `wss://${location.host}/ws?t=${token}&rate=${audio.sampleRate}`;
+    socket = new WebSocket(url);
+    socket.binaryType = 'arraybuffer';
+
+    socket.onopen = () => {
+      socketOpened = true;
+      socketFailures = 0;
+      setStatus(muted ? MUTED : CONNECTED);
+    };
+
+    // Bilgisayardan ya da kısayoldan sessize alınırsa sayfa da aynı durumu gösterir.
+    socket.onmessage = event => {
+      if (typeof event.data === 'string' && event.data.startsWith('mute:')) showMuted(event.data === 'mute:1');
+    };
+
+    socket.onclose = () => {
+      socket = null;
+      if (!active) return;
+
+      // Hiç açılamıyorsa tarayıcı wss'i reddediyor demektir; HTTP ile devam edilir.
+      if (!socketOpened && ++socketFailures >= 2) {
+        useHttp = true;
+        return;
+      }
+      setStatus('Bağlantı koptu, yeniden bağlanılıyor…', 'warn');
+      setTimeout(connectSocket, 1000);
+    };
+  }
+
+  function send(chunk) {
+    if (useHttp) {
+      queue.push(chunk);
+      if (queue.length > MAX_QUEUED_CHUNKS) queue.shift();
+      flushQueue();
+    } else if (socket && socket.readyState === WebSocket.OPEN && socket.bufferedAmount < 32768) {
+      socket.send(chunk);
+    }
+  }
+
+  async function flushQueue() {
+    if (flushing) return;
+    flushing = true;
+
+    while (active && queue.length) {
+      const body = new Blob(queue);
+      queue = [];
+      try {
+        const url = `/audio?t=${token}&rate=${audio.sampleRate}&sid=${sessionId}`;
+        const response = await fetch(url, { method: 'POST', body });
+        if (!response.ok) throw new Error(String(response.status));
+        showMuted(response.headers.get('X-Muted') === '1');
+      } catch {
+        setStatus('Bağlantı koptu, yeniden bağlanılıyor…', 'warn');
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+    }
+    flushing = false;
+  }
+
+  function onChunk(buffer) {
+    const samples = new Int16Array(buffer);
+    // Sessizdeyken gerçek ses telefondan hiç çıkmaz; bağlantı kopmasın diye sessizlik gönderilir.
+    if (muted) samples.fill(0);
+    let peak = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const value = Math.abs(samples[i]);
+      if (value > peak) peak = value;
+    }
+    level = Math.max(peak / 32768, level * 0.88);
+    setLevel(level);
+    send(buffer);
+  }
+
+  async function keepScreenOn() {
+    try {
+      if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen');
+    } catch {
+      // Desteklenmiyorsa ekran telefonun kendi ayarına göre kapanır.
+    }
+  }
+
+  function microphoneError(error) {
+    switch (error && error.name) {
+      case 'NotAllowedError': return 'Mikrofon izni verilmedi. Tarayıcı ayarlarından izin verin.';
+      case 'NotFoundError': return 'Telefonda mikrofon bulunamadı.';
+      case 'NotReadableError': return 'Mikrofonu başka bir uygulama kullanıyor.';
+      default: return 'Mikrofon açılamadı.';
+    }
+  }
+
+  function createAudioContext() {
+    try {
+      return new AudioContext({ latencyHint: 'interactive', sampleRate: Number(qualitySelect.value) });
+    } catch {
+      // Tarayıcı bu hızı desteklemiyorsa kendi hızıyla devam eder; bilgisayar dönüştürür.
+      return new AudioContext({ latencyHint: 'interactive' });
+    }
+  }
+
+  async function start() {
+    if (!navigator.mediaDevices || !window.AudioWorkletNode) {
+      setStatus('Bu tarayıcı mikrofonu açamıyor. Chrome veya Safari ile deneyin.', 'error');
+      return;
+    }
+
+    // iOS, sesi sadece dokunma anında başlatılırsa açıyor; bu yüzden ilk await'ten önce.
+    audio = createAudioContext();
+    audio.resume();
+    button.disabled = true;
+    setStatus('Bağlanılıyor…');
+
+    try {
+      const check = await fetch(`/ping?t=${token}`);
+      if (check.status === 401) {
+        release();
+        setStatus('Bağlantı anahtarı geçersiz. Bilgisayardaki kodu yeniden okutun.', 'error');
+        return;
+      }
+    } catch {
+      release();
+      setStatus('Bilgisayara ulaşılamadı. Program açık mı, aynı ağda mısınız?', 'error');
+      return;
+    }
+
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+      });
+    } catch (error) {
+      release();
+      setStatus(microphoneError(error), 'error');
+      return;
+    }
+
+    try {
+      await audio.audioWorklet.addModule('/worklet.js');
+    } catch {
+      release();
+      setStatus('Ses işleyici yüklenemedi. Sayfayı yenileyip tekrar deneyin.', 'error');
+      return;
+    }
+
+    stream.getAudioTracks()[0].onended = () => {
+      if (!active) return;
+      stop();
+      setStatus('Mikrofon kapandı. Yeniden başlatın.', 'error');
+    };
+
+    node = new AudioWorkletNode(audio, 'pcm-sender', { numberOfOutputs: 1 });
+    node.port.onmessage = event => onChunk(event.data);
+
+    // Tarayıcının işleyiciyi çalıştırması için çıkışa bağlı olmalı; sessiz kalsın diye kazanç sıfır.
+    const silence = audio.createGain();
+    silence.gain.value = 0;
+    audio.createMediaStreamSource(stream).connect(node);
+    node.connect(silence);
+    silence.connect(audio.destination);
+
+    active = true;
+    useHttp = false;
+    socketFailures = 0;
+    queue = [];
+    sessionId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
+
+    button.disabled = false;
+    setLive(true);
+    connectSocket();
+    keepScreenOn();
+  }
+
+  function release() {
+    if (node) node.disconnect();
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    if (audio) audio.close();
+    if (wakeLock) wakeLock.release().catch(() => {});
+    node = stream = audio = wakeLock = null;
+    level = 0;
+    setLevel(0);
+    setLive(false);
+    button.disabled = false;
+  }
+
+  function stop() {
+    active = false;
+    if (socket) socket.close();
+    socket = null;
+    release();
+    setStatus('Durduruldu.');
+  }
+
+  button.addEventListener('click', () => (active ? stop() : start()));
+
+  muteButton.addEventListener('click', () => {
+    const next = !muted;
+    showMuted(next);
+    fetch(`/mute?t=${token}&v=${next ? 1 : 0}`, { method: 'POST' }).catch(() => {});
+  });
+
+  qualitySelect.addEventListener('change', () => {
+    try {
+      localStorage.setItem(QUALITY_KEY, qualitySelect.value);
+    } catch {
+      // Saklanamazsa bir sonraki açılışta varsayılan kalite kullanılır.
+    }
+  });
+
+  try {
+    const savedQuality = localStorage.getItem(QUALITY_KEY);
+    if (savedQuality) qualitySelect.value = savedQuality;
+  } catch {
+    // Tarayıcı depolamaya izin vermiyorsa varsayılan kalite kullanılır.
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !active) return;
+    keepScreenOn();
+    if (audio) audio.resume();
+  });
+
+  if (!token) {
+    button.disabled = true;
+    setStatus('Bağlantı anahtarı yok. Bilgisayardaki kodu telefonla okutun.', 'error');
+  }
+
+  // Bilgisayar sekmesi. İşlem listesi ve durum satırları programdan gelir. Sekme değişince ses aktarımı sürer.
+  const STATUS_INTERVAL_MS = 3000;
+  const DISABLED_TEXT = 'Bilgisayardaki programın Ayarlar sekmesinde "Telefondan kontrole izin ver" seçeneğini açın.';
+  const tabMic = document.getElementById('tab-mic');
+  const tabPc = document.getElementById('tab-pc');
+  const pcPanel = document.getElementById('pc');
+  const controlMessage = document.getElementById('control-message');
+  const controlStatus = document.getElementById('control-status');
+  const controlActions = document.getElementById('control-actions');
+  let statusTimer = null;
+  let actionsShown = false;
+
+  function setControlMessage(text, kind) {
+    controlMessage.textContent = text;
+    controlMessage.dataset.kind = kind || '';
+  }
+
+  function renderStatus(rows) {
+    controlStatus.replaceChildren(...rows.map(row => {
+      const item = document.createElement('div');
+      item.className = 'row';
+      const head = document.createElement('div');
+      head.className = 'row-head';
+      const name = document.createElement('span');
+      name.textContent = row.label;
+      const value = document.createElement('span');
+      value.textContent = row.value;
+      head.append(name, value);
+      item.append(head);
+      if (row.percent !== null) {
+        const meter = document.createElement('div');
+        meter.className = 'meter';
+        meter.setAttribute('aria-hidden', 'true');
+        meter.style.setProperty('--row-level', String(row.percent / 100));
+        meter.append(document.createElement('div'));
+        item.append(meter);
+      }
+      return item;
+    }));
+  }
+
+  function renderActions(actions) {
+    const groups = [...new Set(actions.map(action => action.group))];
+    controlActions.replaceChildren(...groups.map(group => {
+      const section = document.createElement('div');
+      const title = document.createElement('h2');
+      title.textContent = group;
+      const grid = document.createElement('div');
+      grid.className = 'actions';
+      for (const action of actions.filter(item => item.group === group)) {
+        const actionButton = document.createElement('button');
+        actionButton.type = 'button';
+        actionButton.textContent = action.label;
+        actionButton.addEventListener('click', () => runAction(action));
+        grid.append(actionButton);
+      }
+      section.append(title, grid);
+      return section;
+    }));
+    actionsShown = true;
+  }
+
+  async function runAction(action) {
+    if (action.confirm && !window.confirm(action.confirm)) return;
+    try {
+      const response = await fetch(`/control/run?t=${token}&action=${encodeURIComponent(action.id)}`, { method: 'POST' });
+      const result = await response.json();
+      setControlMessage(result.ok ? result.message : result.error, result.ok ? '' : 'error');
+      refreshStatus();
+    } catch {
+      // Otomatik tekrar denenmez: komut bilgisayara ulaşmış olabilir, sessiz gibi işlemler iki kez çalışırdı.
+      setControlMessage('Yanıt alınamadı. Komut çalışmış olabilir.', 'error');
+    }
+  }
+
+  async function refreshStatus() {
+    try {
+      const response = await fetch(`/control/status?t=${token}`);
+      if (response.status === 401) {
+        setControlMessage('Bağlantı anahtarı geçersiz. Bilgisayardaki kodu yeniden okutun.', 'error');
+        return;
+      }
+      const status = await response.json();
+      if (!status.enabled) {
+        actionsShown = false;
+        controlStatus.replaceChildren();
+        controlActions.replaceChildren();
+        setControlMessage(DISABLED_TEXT, 'error');
+        return;
+      }
+      if (controlMessage.textContent === DISABLED_TEXT) setControlMessage('');
+      renderStatus(status.rows);
+      if (!actionsShown) {
+        const list = await (await fetch(`/control/list?t=${token}`)).json();
+        renderActions(list.actions);
+      }
+    } catch {
+      setControlMessage('Bilgisayara ulaşılamadı.', 'error');
+    }
+  }
+
+  function selectTab(showPc) {
+    tabMic.setAttribute('aria-selected', String(!showPc));
+    tabPc.setAttribute('aria-selected', String(showPc));
+    root.hidden = showPc;
+    pcPanel.hidden = !showPc;
+
+    clearInterval(statusTimer);
+    statusTimer = null;
+    if (showPc) {
+      refreshStatus();
+      statusTimer = setInterval(refreshStatus, STATUS_INTERVAL_MS);
+    }
+  }
+
+  tabMic.addEventListener('click', () => selectTab(false));
+  tabPc.addEventListener('click', () => selectTab(true));
+</script>
+</body>
+</html>

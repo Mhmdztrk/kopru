@@ -1,0 +1,122 @@
+package com.muhammed.kopru
+
+import android.annotation.SuppressLint
+import java.io.DataInputStream
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.X509TrustManager
+
+// Televizyondaki Köprü TV uygulamasıyla bağlantı: TV'nin ekranını gösterir. Biçim tv/TASARIM.md'de.
+// Eşleşme TV'nin ekranındaki 6 haneli kodla bir kez yapılır; o bağlantıda görülen sertifikanın parmak izi saklanır,
+// sonraki bağlantılar sadece o sertifikaya güvenir.
+object TvApp {
+    const val PORT = 8775
+    const val LINK_OPEN = "koprutv://open"
+    const val LINK_SHARE = "koprutv://share"
+    const val LINK_PAIR = "koprutv://pair"
+    private const val PAIR_KIND = "TPAR"
+    private const val PAIR_VERSION = 1
+    private const val CONNECT_TIMEOUT_MS = 4000
+    private const val HANDSHAKE_TIMEOUT_MS = 8000
+    private const val PAIR_READ_TIMEOUT_MS = 8000
+
+    // Köprü TV boşta da 2 saniyede bir canlı tutma yollar; bu kadar ses gelmezse bağlantı ölü sayılır.
+    private const val SCREEN_READ_TIMEOUT_MS = 15_000
+    private const val NAME_LIMIT = 64
+    private const val STATUS_OK = 1
+    private const val STATUS_WRONG = 2
+    private const val STATUS_LOCKED = 3
+
+    sealed class PairResult {
+        class Paired(val token: String, val fingerprint: String) : PairResult()
+        object WrongCode : PairResult()
+        object Locked : PairResult()
+    }
+
+    fun pair(host: String, code: String, deviceName: String): PairResult {
+        val seen = RecordingTrust()
+        val socket = connect(host, seen)
+        socket.use { open ->
+            open.soTimeout = PAIR_READ_TIMEOUT_MS
+            val name = deviceName.toByteArray(Charsets.UTF_8).let { if (it.size > NAME_LIMIT) it.copyOf(NAME_LIMIT) else it }
+            val output = open.outputStream
+            output.write(Links.hello(PAIR_KIND, PAIR_VERSION, code))
+            output.write(name.size)
+            output.write(name)
+            output.flush()
+            val input = DataInputStream(open.inputStream)
+            return when (input.readUnsignedByte()) {
+                STATUS_OK -> {
+                    val token = ByteArray(input.readUnsignedByte())
+                    input.readFully(token)
+                    val certificate = seen.certificate ?: throw IOException("Sertifika görülmedi")
+                    PairResult.Paired(token.toString(Charsets.US_ASCII), fingerprintOf(certificate))
+                }
+                STATUS_WRONG -> PairResult.WrongCode
+                STATUS_LOCKED -> PairResult.Locked
+                else -> throw IOException("Köprü TV beklenmeyen bir yanıt verdi")
+            }
+        }
+    }
+
+    // Ekran akışı: selam gönderilmiş, KSC3 okumaya hazır bağlantı (ScreenFeed'e verilir).
+    fun openScreen(host: String, token: String, fingerprint: String): Connection {
+        val socket = connect(host, PinnedTrustManager(fingerprint))
+        socket.soTimeout = SCREEN_READ_TIMEOUT_MS
+        try {
+            socket.outputStream.write(Links.hello(Links.SCREEN_STREAM, ScreenFeed.VERSION, token))
+            socket.outputStream.flush()
+        } catch (e: IOException) {
+            socket.close()
+            throw e
+        }
+        return Connection(socket.inputStream, socket.outputStream, socket)
+    }
+
+    // Köprü TV'ye hiç ulaşılamadı (kurulu değil, kapalı ya da TV kapalı).
+    class UnreachableException(cause: IOException) : IOException("Köprü TV'ye ulaşılamadı", cause)
+
+    private fun connect(host: String, trust: X509TrustManager): SSLSocket {
+        val raw = Socket()
+        try {
+            raw.tcpNoDelay = true
+            raw.connect(InetSocketAddress(host, PORT), CONNECT_TIMEOUT_MS)
+        } catch (e: IOException) {
+            raw.close()
+            throw UnreachableException(e)
+        }
+        try {
+            val context = SSLContext.getInstance("TLS")
+            context.init(null, arrayOf(trust), null)
+            val socket = context.socketFactory.createSocket(raw, host, PORT, true) as SSLSocket
+            socket.soTimeout = HANDSHAKE_TIMEOUT_MS
+            socket.startHandshake()
+            return socket
+        } catch (e: IOException) {
+            raw.close()
+            throw e
+        }
+    }
+
+    // İlk eşleşmede sertifika henüz bilinmiyor: kabul edilir ve saklanmak üzere kaydedilir. Kod doğru değilse
+    // TV jeton vermez, yani yanlış bir cihaza bağlanılsa da eşleşme olmaz.
+    @SuppressLint("CustomX509TrustManager", "TrustAllX509TrustManager")
+    private class RecordingTrust : X509TrustManager {
+        @Volatile var certificate: X509Certificate? = null
+
+        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+            throw CertificateException("İstemci sertifikası kullanılmıyor")
+        }
+
+        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+            certificate = chain?.firstOrNull() ?: throw CertificateException("Sertifika yok")
+        }
+
+        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+    }
+}

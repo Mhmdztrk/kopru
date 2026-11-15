@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Televizyonun uygulama listesindeki afiş (320x180): turkuaz zeminde Köprü'nün "Su" işareti. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path android:fillColor="#0FB5AE" android:pathData="M0,0H320V180H0Z" />
+    <group android:scaleX="0.62" android:scaleY="0.62" android:translateX="80.6" android:translateY="20.6">
+        <path android:fillColor="#06262B" android:pathData="M28.72,116A100,100 0 0,1 227.28,116L188.83,116A62,62 0 0,0 67.17,116Z" />
+        <path android:fillColor="#06262B" android:pathData="M38.92,145.5H217.08A6.5,6.5 0 0,1 217.08,158.5H38.92A6.5,6.5 0 0,1 38.92,145.5ZM48.27,170.5H116A6.5,6.5 0 0,1 116,183.5H48.27A6.5,6.5 0 0,1 48.27,170.5ZM140,170.5H207.73A6.5,6.5 0 0,1 207.73,183.5H140A6.5,6.5 0 0,1 140,170.5Z" />
+        <path android:fillColor="#0A7F7A" android:pathData="M84,195.5H172A6.5,6.5 0 0,1 172,208.5H84A6.5,6.5 0 0,1 84,195.5Z" />
+    </group>
+</vector>

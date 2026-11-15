@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/page_share"
+    style="@style/Page"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <com.google.android.material.card.MaterialCardView style="@style/Card">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView style="@style/CardTitle" android:text="@string/share_clipboard" />
+
+                <TextView
+                    style="@style/Note"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/share_clipboard_note" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/clip_send"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/share_clip_send"
+                    app:icon="@drawable/ic_clipboard" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/clip_get"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/share_clip_get"
+                    app:icon="@drawable/ic_computer" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView style="@style/Card">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView style="@style/CardTitle" android:text="@string/share_files" />
+
+                <TextView
+                    style="@style/Note"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/share_files_note" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/file_send"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/share_file_send"
+                    app:icon="@drawable/ic_upload" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView style="@style/Card">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView style="@style/CardTitle" android:text="@string/share_notifications" />
+
+                <TextView
+                    style="@style/Note"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/share_notifications_note" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/notify_button"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    app:icon="@drawable/ic_bell" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView style="@style/Card">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView style="@style/CardTitle" android:text="@string/pc_notify_title" />
+
+                <TextView
+                    style="@style/Note"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/pc_notify_note" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/pc_notify_open"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/pc_notify_open"
+                    app:icon="@drawable/ic_computer" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView
+            android:id="@+id/share_result"
+            style="@style/Note"
+            android:layout_marginStart="4dp"
+            android:layout_marginTop="12dp" />
+    </LinearLayout>
+</ScrollView>

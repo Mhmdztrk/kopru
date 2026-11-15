@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/page_remote"
+    style="@style/Page"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <include android:id="@+id/tile_touchpad" layout="@layout/item_tile" />
+        <include android:id="@+id/tile_manage" layout="@layout/item_tile" />
+        <include android:id="@+id/tile_sound" layout="@layout/item_tile" />
+        <include android:id="@+id/tile_screen" layout="@layout/item_tile" />
+        <include android:id="@+id/tile_presenter" layout="@layout/item_tile" />
+        <include android:id="@+id/tile_tablet" layout="@layout/item_tile" />
+        <include android:id="@+id/tile_voice" layout="@layout/item_tile" />
+        <include android:id="@+id/tile_wake" layout="@layout/item_tile" />
+        <!-- Bilgisayardan bağımsız: aynı ağdaki Google TV'yi yönetir. -->
+        <include android:id="@+id/tile_tv" layout="@layout/item_tile" />
+        <!-- Bilgisayarda ışık denetleyicisi varsa görünür. -->
+        <include
+            android:id="@+id/tile_lights"
+            layout="@layout/item_tile"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/remote_result"
+            style="@style/Note"
+            android:layout_marginStart="4dp"
+            android:layout_marginTop="12dp" />
+    </LinearLayout>
+</ScrollView>

@@ -1,0 +1,417 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Televizyon: önce televizyon seçilir; sonra üstte TV'nin ekranı (Köprü TV ile eşleşildiyse), altında kumanda. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/tv_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/colorSurface"
+    android:orientation="vertical"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp">
+
+    <include layout="@layout/include_header" />
+
+    <ScrollView
+        android:id="@+id/tv_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingBottom="16dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- Televizyon seçimi. -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/tv_picker"
+                style="@style/Card">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/CardTitle"
+                        android:text="@string/tv_pick_title" />
+
+                    <TextView
+                        style="@style/Note"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/tv_pick_note" />
+
+                    <LinearLayout
+                        android:id="@+id/tv_list"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical" />
+
+                    <TextView
+                        android:id="@+id/tv_searching"
+                        style="@style/Note"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/tv_searching" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_manual"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/tv_manual"
+                        app:icon="@drawable/ic_add" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Seçili televizyonun ekranı ve kumandası. -->
+            <LinearLayout
+                android:id="@+id/tv_panel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tv_status"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:accessibilityLiveRegion="polite"
+                        android:textAppearance="?attr/textAppearanceBodyMedium"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_change"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/tv_change" />
+                </LinearLayout>
+
+                <!-- Kumanda eşleşmesi gerekince görünür. -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/tv_pair_card"
+                    style="@style/Card"
+                    android:visibility="gone"
+                    app:cardBackgroundColor="?attr/colorPrimaryContainer">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/tv_pair_needed"
+                            android:textAppearance="?attr/textAppearanceBodyLarge"
+                            android:textColor="?attr/colorOnPrimaryContainer" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/tv_pair"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:text="@string/tv_pair_start" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- TV'nin ekranı. Köprü TV ile eşleşilmediyse nasıl eşleşileceği yazar. -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/tv_screen_card"
+                    style="@style/Card"
+                    android:layout_marginTop="8dp"
+                    app:cardBackgroundColor="#000000"
+                    app:contentPadding="0dp">
+
+                    <com.muhammed.kopru.AspectFrame
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content">
+
+                        <ImageView
+                            android:id="@+id/tv_screen"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:contentDescription="@string/tv_title"
+                            android:scaleType="fitCenter" />
+
+                        <LinearLayout
+                            android:id="@+id/tv_screen_message"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:gravity="center"
+                            android:orientation="vertical"
+                            android:padding="16dp">
+
+                            <TextView
+                                android:id="@+id/tv_screen_status"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:accessibilityLiveRegion="polite"
+                                android:gravity="center"
+                                android:maxWidth="320dp"
+                                android:textAppearance="?attr/textAppearanceBodyMedium"
+                                android:textColor="#FFFFFF" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/tv_app_pair"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="12dp"
+                                android:text="@string/tv_app_pair"
+                                android:visibility="gone" />
+                        </LinearLayout>
+                    </com.muhammed.kopru.AspectFrame>
+                </com.google.android.material.card.MaterialCardView>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:text="@string/tv_screen_note"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_screen_toggle"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/tv_screen_hide" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="-4dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginEnd="-4dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_power"
+                        style="@style/TvKey"
+                        android:contentDescription="@string/tv_power"
+                        app:icon="@drawable/ic_power" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_home"
+                        style="@style/TvKey"
+                        android:contentDescription="@string/tv_home"
+                        app:icon="@drawable/ic_home" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_back"
+                        style="@style/TvKey"
+                        android:contentDescription="@string/back"
+                        app:icon="@drawable/ic_arrow_back" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_settings"
+                        style="@style/TvKey"
+                        android:contentDescription="@string/tv_settings"
+                        app:icon="@drawable/ic_settings" />
+                </LinearLayout>
+
+                <!-- Yön tuşları ve Tamam. Basılı tutulan yön tuşu tekrarlar. -->
+                <FrameLayout
+                    android:layout_width="264dp"
+                    android:layout_height="264dp"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_dpad">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_up"
+                        style="@style/TvArrow"
+                        android:layout_gravity="top|center_horizontal"
+                        android:contentDescription="@string/tv_up"
+                        app:icon="@drawable/ic_chevron_up" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_down"
+                        style="@style/TvArrow"
+                        android:layout_gravity="bottom|center_horizontal"
+                        android:contentDescription="@string/tv_down"
+                        app:icon="@drawable/ic_chevron_down" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_left"
+                        style="@style/TvArrow"
+                        android:layout_gravity="start|center_vertical"
+                        android:contentDescription="@string/tv_left"
+                        app:icon="@drawable/ic_chevron_left" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_right"
+                        style="@style/TvArrow"
+                        android:layout_gravity="end|center_vertical"
+                        android:contentDescription="@string/tv_right"
+                        app:icon="@drawable/ic_chevron_right" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_ok"
+                        android:layout_width="100dp"
+                        android:layout_height="100dp"
+                        android:layout_gravity="center"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="@string/tv_ok"
+                        android:textAppearance="?attr/textAppearanceTitleMedium"
+                        app:cornerRadius="50dp" />
+                </FrameLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="-4dp"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginEnd="-4dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_volume_down"
+                        style="@style/TvKey"
+                        android:contentDescription="@string/tv_volume_down"
+                        app:icon="@drawable/ic_volume_down" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_mute"
+                        style="@style/TvKey"
+                        android:contentDescription="@string/tv_mute"
+                        app:icon="@drawable/ic_volume_off" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_volume_up"
+                        style="@style/TvKey"
+                        android:contentDescription="@string/tv_volume_up"
+                        app:icon="@drawable/ic_volume_up" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="-4dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginEnd="-4dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_rewind"
+                        style="@style/TvKey.Outlined"
+                        android:contentDescription="@string/tv_rewind"
+                        app:icon="@drawable/ic_fast_rewind" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_play_pause"
+                        style="@style/TvKey.Outlined"
+                        android:contentDescription="@string/tv_play_pause"
+                        app:icon="@drawable/ic_play_pause" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_forward"
+                        style="@style/TvKey.Outlined"
+                        android:contentDescription="@string/tv_forward"
+                        app:icon="@drawable/ic_fast_forward" />
+                </LinearLayout>
+
+                <!-- Yazı: televizyonda seçili yazı alanına gider. -->
+                <com.google.android.material.card.MaterialCardView style="@style/Card">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.textfield.TextInputLayout
+                                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:hint="@string/tv_type_hint">
+
+                                <com.google.android.material.textfield.TextInputEditText
+                                    android:id="@+id/tv_type"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:imeOptions="actionSend"
+                                    android:inputType="text"
+                                    android:maxLines="1" />
+                            </com.google.android.material.textfield.TextInputLayout>
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/tv_type_send"
+                                style="@style/Widget.Material3.Button.IconButton.Filled"
+                                android:layout_width="56dp"
+                                android:layout_height="56dp"
+                                android:layout_marginStart="8dp"
+                                android:contentDescription="@string/tv_type_send"
+                                app:icon="@drawable/ic_send" />
+                        </LinearLayout>
+
+                        <TextView
+                            style="@style/Note"
+                            android:layout_marginTop="6dp"
+                            android:text="@string/tv_type_note"
+                            android:textAppearance="?attr/textAppearanceBodySmall" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <TextView
+                    style="@style/CardTitle"
+                    android:layout_marginStart="4dp"
+                    android:layout_marginTop="16dp"
+                    android:text="@string/tv_shortcuts" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="-4dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginEnd="-4dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_youtube"
+                        style="@style/TvKey.Outlined"
+                        android:text="YouTube"
+                        tools:ignore="HardcodedText" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_netflix"
+                        style="@style/TvKey.Outlined"
+                        android:text="Netflix"
+                        tools:ignore="HardcodedText" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

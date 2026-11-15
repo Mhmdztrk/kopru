@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Köprü TV</string>
+    <string name="subtitle">Bu televizyonu telefondan ve bilgisayardan Köprü ile yönetin.</string>
+
+    <string name="share_title">Ekran paylaşımı</string>
+    <string name="share_on">Açık</string>
+    <string name="share_on_watching">Açık, %1$d cihaz izliyor</string>
+    <string name="share_off">Kapalı. Telefon ya da bilgisayar ekranı görmek isteyince açılması için izin sorulur.</string>
+    <string name="share_start">Ekran paylaşımını başlat</string>
+    <string name="share_stop">Paylaşımı durdur</string>
+    <string name="share_note">Netflix gibi korumalı yayınlar telefonda ve bilgisayarda siyah görünür. Kumanda yine çalışır.</string>
+
+    <string name="pair_title">Eşleşme kodu</string>
+    <string name="pair_code">%1$s %2$s</string>
+    <string name="pair_hint">Telefonda ya da bilgisayarda Köprü\'yü açın, Televizyon bölümünde bu kodu girin.</string>
+    <string name="address">Bu televizyonun ağ adresi: %1$s</string>
+    <string name="address_unknown">Bu televizyon ağa bağlı değil.</string>
+
+    <string name="devices_title">Eşleşen cihazlar</string>
+    <string name="devices_none">Henüz eşleşen cihaz yok.</string>
+    <string name="device_paired">%1$s tarihinde eşleşti</string>
+    <string name="device_remove">Kaldır</string>
+
+    <string name="server_failed">Bağlantı noktası açılamadı. Televizyonu yeniden başlatmayı deneyin.</string>
+    <string name="notification_channel">Köprü TV</string>
+    <string name="notification_waiting">Telefon ve bilgisayar bağlantısı bekleniyor</string>
+    <string name="notification_sharing">Ekran paylaşılıyor</string>
+</resources>

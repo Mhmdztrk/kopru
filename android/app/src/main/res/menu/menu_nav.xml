@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/nav_mic" android:icon="@drawable/ic_mic" android:title="@string/nav_mic" />
+    <item android:id="@+id/nav_camera" android:icon="@drawable/ic_camera" android:title="@string/nav_camera" />
+    <item android:id="@+id/nav_remote" android:icon="@drawable/ic_mouse" android:title="@string/nav_remote" />
+    <item android:id="@+id/nav_share" android:icon="@drawable/ic_share" android:title="@string/nav_share" />
+    <item android:id="@+id/nav_settings" android:icon="@drawable/ic_settings" android:title="@string/nav_settings" />
+</menu>

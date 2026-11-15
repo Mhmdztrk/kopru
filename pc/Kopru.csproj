@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Kopru</AssemblyName>
+    <RootNamespace>Kopru</RootNamespace>
+    <Product>Köprü</Product>
+    <!-- Yeni exe açılınca kurulu olanı günceller; kullanıcıya bu sürüm gösterilir. Telefon sürümüyle aynı tutulur. -->
+    <Version>4.28.0</Version>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <!-- Ekran kartından alınan görüntü satırları doğrudan kopyalanır (ScreenStream). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <SelfContained>false</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <!-- WPF0001: Windows 11 görünümünü veren ThemeMode özelliği henüz "deneysel" işaretli. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Tepsi simgesi için WinForms gerekiyor; WPF ile ad çakışmasın diye otomatik using'ler kapalı. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <EmbeddedResource Include="web\**" LogicalName="web/%(Filename)%(Extension)" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+    <Resource Include="app.ico" />
+  </ItemGroup>
+
+</Project>

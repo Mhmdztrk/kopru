@@ -1,0 +1,1146 @@
+<Window x:Class="MainWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Köprü"
+        Icon="pack://application:,,,/app.ico"
+        Width="1000"
+        Height="720"
+        MinWidth="420"
+        MinHeight="480"
+        WindowStartupLocation="CenterScreen"
+        Activated="OnActivated"
+        Closing="OnClosing"
+        PreviewKeyDown="OnPreviewKeyDown"
+        SizeChanged="OnWindowSizeChanged">
+
+    <Window.Resources>
+        <!-- Marka rengi ve üzerindeki koyu yazı açık ve koyu temada aynı, simgeyle de aynı. -->
+        <SolidColorBrush x:Key="BrandBrush" Color="#0FB5AE" />
+        <SolidColorBrush x:Key="BrandHoverBrush" Color="#2CC7C0" />
+        <SolidColorBrush x:Key="BrandPressedBrush" Color="#0DA29C" />
+        <SolidColorBrush x:Key="BrandInkBrush" Color="#06262B" />
+        <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="18,16" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+        </Style>
+        <Style x:Key="Warning" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="12" />
+            <Setter Property="Margin" Value="0,12,0,0" />
+            <Setter Property="Visibility" Value="Collapsed" />
+        </Style>
+        <Style x:Key="PageTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="26" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="2,0,0,14" />
+        </Style>
+        <Style x:Key="PageBody" TargetType="StackPanel">
+            <Setter Property="Margin" Value="24,20,24,12" />
+            <Setter Property="MaxWidth" Value="860" />
+        </Style>
+        <Style x:Key="Heading" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,10" />
+        </Style>
+        <Style x:Key="Note" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="Glyph" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="HideWhenEmpty" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Dar pencerede uzun yazılar kesilmesin, alt satıra geçsin. -->
+        <DataTemplate x:Key="WrappedContent">
+            <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+        </DataTemplate>
+        <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+            <Setter Property="ContentTemplate" Value="{StaticResource WrappedContent}" />
+        </Style>
+
+        <Style x:Key="PrimaryButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource BrandInkBrush}" />
+            <Setter Property="Background" Value="{StaticResource BrandBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="14,6" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Shape" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Shape" Property="Background" Value="{StaticResource BrandHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Shape" Property="Background" Value="{StaticResource BrandPressedBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Shape" Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="NavItem" TargetType="ListBoxItem">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Pill" Background="Transparent" CornerRadius="6" Margin="0,2" Height="38" SnapsToDevicePixels="True">
+                            <Grid>
+                                <Border x:Name="Marker"
+                                        Width="3"
+                                        Height="16"
+                                        CornerRadius="1.5"
+                                        HorizontalAlignment="Left"
+                                        Background="{StaticResource BrandBrush}"
+                                        Visibility="Collapsed" />
+                                <StackPanel Orientation="Horizontal" Margin="16,0,0,0">
+                                    <TextBlock Style="{StaticResource Glyph}"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                               Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" />
+                                    <TextBlock x:Name="Label"
+                                               Margin="14,0,0,0"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                               Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                <Setter TargetName="Marker" Property="Visibility" Value="Visible" />
+                                <Setter TargetName="Label" Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                            <!-- Dar pencerede sadece simgeler kalır, adlar ipucu olarak görünür. -->
+                            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="compact">
+                                <Setter TargetName="Label" Property="Visibility" Value="Collapsed" />
+                                <Setter Property="ToolTip" Value="{Binding Content, RelativeSource={RelativeSource Self}}" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="RailColumn" Width="216" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <DockPanel Margin="8,16,8,12">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="9,0,0,18">
+                <Border Width="30" Height="30" CornerRadius="8" Background="{StaticResource BrandBrush}">
+                    <Viewbox Margin="4">
+                        <!-- Kemer ve suyu: 30 pikselde ince çizgiler karışacağı için uygulama ikonunun sade kesimi. -->
+                        <Canvas Width="256" Height="256">
+                            <Path Canvas.Top="10" Fill="{StaticResource BrandInkBrush}" Data="M28.72,116A100,100 0 0,1 227.28,116L188.83,116A62,62 0 0,0 67.17,116Z" />
+                            <Path Canvas.Top="10" Fill="{StaticResource BrandInkBrush}" Data="M42,148H214A10,10 0 0,1 214,168H42A10,10 0 0,1 42,148ZM70,180H186A10,10 0 0,1 186,200H70A10,10 0 0,1 70,180Z" />
+                        </Canvas>
+                    </Viewbox>
+                </Border>
+                <TextBlock x:Name="BrandName" Text="Köprü" FontSize="19" FontWeight="SemiBold" Margin="11,0,0,0" VerticalAlignment="Center" />
+            </StackPanel>
+
+            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="18,8,0,0">
+                <Ellipse x:Name="RailDot" Width="10" Height="10" VerticalAlignment="Center" />
+                <TextBlock x:Name="RailStatusText" Style="{StaticResource Note}" Margin="10,0,0,0" VerticalAlignment="Center" />
+            </StackPanel>
+
+            <ListBox x:Name="Nav"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     Padding="0"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                     ItemContainerStyle="{StaticResource NavItem}"
+                     AutomationProperties.Name="Bölümler"
+                     SelectionChanged="OnNavChanged">
+                <ListBoxItem Tag="&#xE720;" Content="Mikrofon" />
+                <ListBoxItem Tag="&#xE714;" Content="Kamera" />
+                <ListBoxItem Tag="&#xE8EA;" Content="Telefon" />
+                <ListBoxItem Tag="&#xEA8F;" Content="Bildirimler" />
+                <ListBoxItem Tag="&#xE7F4;" Content="Bilgisayarlar" />
+                <ListBoxItem Tag="&#xE8B2;" Content="Televizyon" />
+                <ListBoxItem Tag="&#xE71B;" Content="Bağlantı" />
+                <ListBoxItem Tag="&#xE71D;" Content="Kısayollar" />
+                <ListBoxItem Tag="&#xE713;" Content="Ayarlar" />
+            </ListBox>
+        </DockPanel>
+
+        <Border Grid.Column="1"
+                Background="{DynamicResource LayerFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1,1,0,0"
+                CornerRadius="10,0,0,0">
+            <!-- Sıra soldaki bölümlerle aynı olmalı, bkz. OnNavChanged. -->
+            <Grid x:Name="Pages">
+
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Style="{StaticResource PageBody}">
+                        <TextBlock Style="{StaticResource PageTitle}" Text="Mikrofon" />
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button x:Name="MuteButton"
+                                            DockPanel.Dock="Right"
+                                            VerticalAlignment="Center"
+                                            Content="Sessize al"
+                                            Click="OnMuteClicked" />
+                                    <Ellipse x:Name="StatusDot" Width="12" Height="12" Margin="0,0,12,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="StatusTitle" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock x:Name="StatusDetail" Style="{StaticResource Note}" Margin="24,2,0,0" />
+                                <Grid Margin="0,16,0,0" Height="8">
+                                    <Border CornerRadius="4" Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                                    <Border CornerRadius="4"
+                                            Background="{StaticResource BrandBrush}"
+                                            RenderTransformOrigin="0,0.5">
+                                        <Border.RenderTransform>
+                                            <ScaleTransform x:Name="LevelScale" ScaleX="0" />
+                                        </Border.RenderTransform>
+                                    </Border>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Heading}" Text="Ses çıkışı" />
+                                <ComboBox x:Name="DevicePicker"
+                                          HorizontalAlignment="Stretch"
+                                          AutomationProperties.Name="Ses çıkışı"
+                                          DropDownOpened="OnDevicePickerOpened"
+                                          SelectionChanged="OnDeviceChanged" />
+                                <TextBlock x:Name="DeviceHint" Style="{StaticResource Note}" Margin="0,8,0,0" />
+
+                                <Border x:Name="CableWarning" Style="{StaticResource Warning}">
+                                    <StackPanel>
+                                        <TextBlock FontWeight="SemiBold" Text="Sanal mikrofon kurulu değil" />
+                                        <TextBlock TextWrapping="Wrap"
+                                                   Margin="0,4,0,10"
+                                                   Text="Telefonu başka programlarda mikrofon olarak kullanmak için VB-CABLE gerekiyor. VBCABLE_Setup_x64.exe dosyasını yönetici olarak çalıştırıp bilgisayarı yeniden başlatın." />
+                                        <Button HorizontalAlignment="Left" Content="VB-CABLE sayfasını aç" Click="OnOpenCablePage" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Heading}" Text="Ses ayarları" />
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Left" Text="Yükseltme" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                    <TextBlock x:Name="GainValue" DockPanel.Dock="Right" Width="48" TextAlignment="Right" VerticalAlignment="Center" />
+                                    <Slider x:Name="GainSlider"
+                                            Minimum="50"
+                                            Maximum="400"
+                                            TickFrequency="10"
+                                            IsSnapToTickEnabled="True"
+                                            VerticalAlignment="Center"
+                                            AutomationProperties.Name="Ses yükseltme"
+                                            ValueChanged="OnGainChanged" />
+                                </DockPanel>
+                                <CheckBox x:Name="NoiseBox"
+                                          Margin="0,10,0,0"
+                                          Content="Gürültü engelleme (fan, uğultu gibi sürekli sesler)"
+                                          Checked="OnNoiseChanged"
+                                          Unchecked="OnNoiseChanged" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Heading}" Text="Ses kaydı" />
+                                <Button x:Name="RecordButton" HorizontalAlignment="Left" Content="Kaydı başlat" Click="OnRecordClicked" />
+                                <TextBlock x:Name="RecordResult" Style="{StaticResource HideWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Önizleme kalan alanı doldurur: pencere büyüdükçe görüntü de büyür, kaydırma gerekmez. -->
+                <Grid x:Name="CameraPage" Margin="24,20,24,16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" MinHeight="120" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <DockPanel>
+                        <TextBlock Style="{StaticResource PageTitle}" Text="Kamera" />
+                        <TextBlock x:Name="CameraState"
+                                   Style="{StaticResource Note}"
+                                   Margin="14,0,0,14"
+                                   VerticalAlignment="Bottom" />
+                    </DockPanel>
+
+                    <Border Grid.Row="1" Background="Black" CornerRadius="10" ClipToBounds="True">
+                        <Grid>
+                            <Image x:Name="CameraPreview"
+                                   Stretch="Uniform"
+                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                   AutomationProperties.Name="Kamera önizlemesi" />
+                            <TextBlock x:Name="CameraEmpty"
+                                       Foreground="#B8C4C4"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap"
+                                       Margin="24"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Text="Telefondaki uygulamanın Kamera sekmesinden kamerayı başlatın." />
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Grid.Row="2" Margin="0,12,0,0">
+                        <WrapPanel>
+                            <Button Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" Content="Fotoğraf çek" Click="OnTakePhotoClicked" />
+                            <Button x:Name="VideoButton" Margin="0,0,8,6" Content="Videoyu kaydet" Click="OnVideoClicked" />
+                            <Button Margin="0,0,16,6" Content="Tam ekran" Click="OnCameraFullscreen" />
+                            <CheckBox x:Name="MirrorBox"
+                                      Margin="0,0,0,6"
+                                      VerticalAlignment="Center"
+                                      Content="Görüntüyü aynala"
+                                      Checked="OnMirrorChanged"
+                                      Unchecked="OnMirrorChanged" />
+                        </WrapPanel>
+                        <TextBlock x:Name="CameraResult" Style="{StaticResource HideWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,4" />
+                        <TextBlock Style="{StaticResource Note}"
+                                   Text="Görüntü Wi-Fi ya da USB ile gelir. Programlarda kamera olarak &quot;OBS Virtual Camera&quot; seçin." />
+                        <Border x:Name="ObsWarning" Style="{StaticResource Warning}">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" Content="OBS sayfasını aç" Click="OnOpenObsPage" />
+                                <TextBlock TextWrapping="Wrap"
+                                           VerticalAlignment="Center"
+                                           Text="Görüntünün başka programlara gitmesi için OBS Studio kurulu olmalı. Önizleme OBS olmadan da çalışır." />
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Style="{StaticResource PageBody}">
+                        <TextBlock Style="{StaticResource PageTitle}" Text="Telefon" />
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock x:Name="PhoneState" FontSize="22" FontWeight="SemiBold" />
+                                <TextBlock x:Name="PhoneDetail" Style="{StaticResource Note}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Heading}" Text="Telefona gönder" />
+                                <DockPanel Margin="0,0,0,10">
+                                    <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Telefonda aç" Click="OnSendToPhoneClicked" />
+                                    <TextBox x:Name="SendToPhoneBox" AutomationProperties.Name="Telefona gönderilecek bağlantı ya da yazı" />
+                                </DockPanel>
+                                <TextBlock Style="{StaticResource Note}"
+                                           Margin="0,-4,0,10"
+                                           Text="Bağlantı telefonda bildirim olarak gelir, dokununca açılır. Yazı ise telefonun panosuna gider. Kutu boşsa panodaki gönderilir." />
+                                <WrapPanel>
+                                    <Button x:Name="RingButton" Style="{StaticResource PrimaryButton}" Content="Telefonumu bul" Margin="0,0,8,8" Click="OnRingClicked" />
+                                    <Button x:Name="StopRingButton" Content="Çalmayı durdur" Margin="0,0,8,8" Click="OnStopRingClicked" />
+                                    <Button x:Name="SendClipboardButton" Content="Panoyu gönder" Margin="0,0,8,8" Click="OnSendClipboardClicked" />
+                                    <Button x:Name="SendFileButton" Content="Dosya gönder" Margin="0,0,8,8" Click="OnSendFileClicked" />
+                                    <Button x:Name="MessagesButton" Content="Mesajlar" Margin="0,0,8,8" Click="OnOpenMessages" />
+                                    <Button Content="Telefonun dosyaları" Margin="0,0,8,8" Click="OnOpenPhoneFiles" />
+                                    <Button Content="Fare ve klavyeyle telefonu kullan" Margin="0,0,8,8" Click="OnUsePhoneClicked" />
+                                </WrapPanel>
+                                <TextBlock x:Name="PhoneResult" Style="{StaticResource HideWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border x:Name="PhoneMediaCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Heading}" Text="Telefonda çalan" />
+                                <TextBlock x:Name="PhoneMediaTitle" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="PhoneMediaArtist" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis" />
+                                <WrapPanel Margin="0,10,0,0">
+                                    <Button Content="Önceki" Margin="0,0,8,8" Tag="previous" Click="OnPhoneMediaClicked" />
+                                    <Button x:Name="PhonePlayButton" Style="{StaticResource PrimaryButton}" Margin="0,0,8,8" Tag="play-pause" Click="OnPhoneMediaClicked" />
+                                    <Button Content="Sonraki" Margin="0,0,8,8" Tag="next" Click="OnPhoneMediaClicked" />
+                                </WrapPanel>
+                                <DockPanel Margin="0,4,0,0">
+                                    <TextBlock x:Name="PhoneVolumeText" DockPanel.Dock="Right" Width="48" TextAlignment="Right" VerticalAlignment="Center" />
+                                    <TextBlock DockPanel.Dock="Left" Text="Telefonun sesi" Margin="0,0,12,0" VerticalAlignment="Center" />
+                                    <Slider x:Name="PhoneVolumeSlider"
+                                            VerticalAlignment="Center"
+                                            IsSnapToTickEnabled="True"
+                                            TickFrequency="1"
+                                            AutomationProperties.Name="Telefonun medya sesi"
+                                            ValueChanged="OnPhoneVolumeChanged" />
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Heading}" Text="Ekran görüntüsü" />
+                                <TextBlock Style="{StaticResource Note}"
+                                           Margin="0,0,0,10"
+                                           Text="Bütün ekranlar tam çözünürlükte kaydedilir. Telefonda Bilgisayarı yönet ekranından da alınabilir. Bu pencere görüntüye girmesin diye kısa süre gizlenir." />
+                                <Button HorizontalAlignment="Left" Content="Ekran görüntüsü al" Click="OnScreenshotClicked" />
+                                <TextBlock x:Name="ScreenshotResult" Style="{StaticResource HideWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <Grid Margin="24,20,24,16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <DockPanel>
+                        <TextBlock Style="{StaticResource PageTitle}" Text="Telefon bildirimleri" />
+                        <TextBlock x:Name="NotificationCount"
+                                   Style="{StaticResource Note}"
+                                   Margin="14,0,0,14"
+                                   VerticalAlignment="Bottom" />
+                    </DockPanel>
+
+                    <DockPanel Grid.Row="1" Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Geçmişi temizle" Click="OnClearNotifications" />
+                        <Grid>
+                            <TextBox x:Name="NotificationSearch"
+                                     AutomationProperties.Name="Bildirimlerde ara"
+                                     TextChanged="OnNotificationSearchChanged" />
+                            <TextBlock Margin="12,0,0,0"
+                                       VerticalAlignment="Center"
+                                       IsHitTestVisible="False"
+                                       Text="Uygulama, başlık ya da metin ara">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=NotificationSearch}" Value="">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </DockPanel>
+
+                    <Border Grid.Row="2" Style="{StaticResource Card}" Padding="4" Margin="0">
+                        <Grid>
+                            <ListBox x:Name="NotificationList"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     HorizontalContentAlignment="Stretch"
+                                     IsSynchronizedWithCurrentItem="False"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                                     AutomationProperties.Name="Bildirim geçmişi">
+                                <ListBox.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Yanıtla…" Click="OnReplyNotification" />
+                                        <MenuItem Header="Telefonda kapat" Click="OnDismissNotification" />
+                                        <MenuItem Header="Kopyala" Click="OnCopyNotification" />
+                                    </ContextMenu>
+                                </ListBox.ContextMenu>
+                                <ListBox.GroupStyle>
+                                    <GroupStyle>
+                                        <GroupStyle.HeaderTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="10,10,0,4" />
+                                            </DataTemplate>
+                                        </GroupStyle.HeaderTemplate>
+                                    </GroupStyle>
+                                </ListBox.GroupStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="34"
+                                                    Height="34"
+                                                    CornerRadius="17"
+                                                    VerticalAlignment="Top"
+                                                    Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                                                <TextBlock Text="{Binding Initial}"
+                                                           FontWeight="SemiBold"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Margin="12,0">
+                                                <TextBlock Text="{Binding App}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                <TextBlock Text="{Binding Title}" Style="{StaticResource HideWhenEmpty}" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding Text}" Style="{StaticResource HideWhenEmpty}" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="2" Text="{Binding Time}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <TextBlock x:Name="NotificationEmpty"
+                                       Style="{StaticResource Note}"
+                                       TextAlignment="Center"
+                                       Margin="32"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+
+                    <TextBlock Grid.Row="3"
+                               Style="{StaticResource Note}"
+                               Margin="0,10,0,0"
+                               Text="Son 500 bildirim, mesaj içerikleriyle birlikte sadece bu bilgisayarda saklanır. Almak istemezseniz Ayarlar'dan kapatabilirsiniz." />
+                </Grid>
+
+                <!-- Bölümler açılınca sayfa uzar: kaydırılır, yazışma alanı sabit yükseklikte kalır. -->
+                <ScrollViewer x:Name="PeersPage" VerticalScrollBarVisibility="Auto">
+                <Grid Margin="24,20,24,16" MaxWidth="900">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Bilgisayarlar" />
+
+                    <StackPanel Grid.Row="1" Margin="2,0,0,12">
+                        <CheckBox x:Name="PeerAllowBox"
+                                  Content="Diğer bilgisayarlarımla bağlantıya izin ver"
+                                  Checked="OnPeerAllowChanged"
+                                  Unchecked="OnPeerAllowChanged" />
+                        <TextBlock Style="{StaticResource Note}"
+                                   Margin="0,4,0,0"
+                                   Text="İki bilgisayarda da açık olmalı. Mesaj ve pano bununla çalışır, aşağıdaki izinler de ancak bu açıkken geçerlidir. Dosya göndermek için karşıda Ayarlar'daki dosya izni de açık olmalı. Kodu sadece kendi bilgisayarlarınızda kullanın: telefonun eşleşme anahtarını içerir." />
+                        <Expander x:Name="PeerPermissions" Margin="0,8,0,0" Header="Diğer bilgisayarlar bu bilgisayarda neler yapabilsin?">
+                            <StackPanel Margin="0,8,0,0">
+                                <CheckBox x:Name="PeerInputBox"
+                                          Content="Fareyle ve klavyeyle kullanabilsin (fare geçişi, ekrana çizim, lazer)"
+                                          Click="OnPeerPermissionChanged" />
+                                <CheckBox x:Name="PeerScreenBox"
+                                          Margin="0,6,0,0"
+                                          Content="Ekranımı görebilsin ve sesimi dinleyebilsin"
+                                          Click="OnPeerPermissionChanged" />
+                                <CheckBox x:Name="PeerManageBox"
+                                          Margin="0,6,0,0"
+                                          Content="Yönetebilsin (kapatma, ses, medya, ışıklar)"
+                                          Click="OnPeerPermissionChanged" />
+                                <CheckBox x:Name="PeerCommandsBox"
+                                          Margin="0,6,0,0"
+                                          Content="Buradaki kısayolları çalıştırabilsin"
+                                          Checked="OnPeerCommandsChanged"
+                                          Unchecked="OnPeerCommandsChanged" />
+                                <TextBlock Style="{StaticResource Note}"
+                                           Margin="0,6,0,0"
+                                           Text="Hepsi kapalı başlar. Ekran izlenirken ya da ses dinlenirken ekranın üstünde bir uyarı görünür, oradan kesebilirsiniz. Kısayollar normal kullanıcı yetkisiyle açılır." />
+
+                                <TextBlock Style="{StaticResource Heading}" Margin="0,16,0,4" Text="Paylaşılan klasörler" />
+                                <TextBlock Style="{StaticResource Note}"
+                                           Text="Diğer bilgisayarlar bu klasörlere göz atıp dosya ve klasör indirebilir; değiştiremez, silemez. Hiçbir klasör kendiliğinden paylaşılmaz." />
+                                <ItemsControl x:Name="SharedFolderList" Margin="0,6,0,0" AutomationProperties.Name="Paylaşılan klasörler">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,4">
+                                                <Button DockPanel.Dock="Right" Content="Paylaşmayı bırak" Tag="{Binding Id}" Click="OnRemoveSharedFolder" />
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding Path}" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis" />
+                                                    <CheckBox Margin="0,4,0,0"
+                                                              Content="Diğer bilgisayarlar buraya dosya atabilsin"
+                                                              IsChecked="{Binding Writable, Mode=OneWay}"
+                                                              Tag="{Binding Id}"
+                                                              Click="OnSharedFolderWritableChanged" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button HorizontalAlignment="Left" Margin="0,6,0,0" Content="Klasör paylaş" Click="OnAddSharedFolder" />
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+
+                    <Border x:Name="PeerSetup" Grid.Row="2" Style="{StaticResource Card}">
+                        <StackPanel>
+                            <DockPanel>
+                                <CheckBox x:Name="PeerDiscoveryBox"
+                                          DockPanel.Dock="Right"
+                                          VerticalAlignment="Center"
+                                          Content="Ağda aramayı aç"
+                                          Click="OnPeerDiscoveryChanged" />
+                                <TextBlock Style="{StaticResource Heading}" Margin="0" VerticalAlignment="Center" Text="Ağdaki bilgisayarlar" />
+                            </DockPanel>
+                            <TextBlock x:Name="PeerDiscoveryNote" Style="{StaticResource Note}" Margin="0,6,0,0" />
+                            <ItemsControl x:Name="FoundPeers" Margin="0,6,0,0" AutomationProperties.Name="Ağda bulunan bilgisayarlar">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,4">
+                                            <Button DockPanel.Dock="Right"
+                                                    Content="{Binding Action}"
+                                                    IsEnabled="{Binding CanRequest}"
+                                                    Tag="{Binding Computer}"
+                                                    Click="OnRequestPeer" />
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Style="{StaticResource Heading}" Margin="0,16,0,10" Text="Ya da kodla ekleyin: bu bilgisayarın kodu" />
+                            <DockPanel>
+                                <Button x:Name="CopyPeerCodeButton" DockPanel.Dock="Right" Margin="8,0,0,0" Content="Kodu kopyala" Click="OnCopyPeerCode" />
+                                <TextBox x:Name="OwnPeerCode" IsReadOnly="True" AutomationProperties.Name="Bu bilgisayarın kodu" />
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Heading}" Margin="0,14,0,10" Text="Diğer bilgisayarın kodunu yapıştırın" />
+                            <DockPanel>
+                                <Button x:Name="PeerAddButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Content="Ekle" Click="OnAddPeer" />
+                                <TextBox x:Name="PeerCodeBox" AutomationProperties.Name="Diğer bilgisayarın kodu" />
+                            </DockPanel>
+                            <TextBlock x:Name="PeerAddResult" Style="{StaticResource HideWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,8,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Bilgisayarların masadaki dizilişi: fare bir ekranın kenarından yanındaki bilgisayara geçer. -->
+                    <Border x:Name="PeerLayoutCard" Grid.Row="3" Style="{StaticResource Card}">
+                        <StackPanel>
+                            <DockPanel>
+                                <CheckBox x:Name="PeerWrapBox"
+                                          DockPanel.Dock="Right"
+                                          VerticalAlignment="Center"
+                                          Content="Uçlardan dolan"
+                                          ToolTip="Sıranın son kenarından çıkınca fare öbür uçtaki bilgisayara geçer."
+                                          Click="OnPeerMouseSettingChanged" />
+                                <TextBlock Style="{StaticResource Heading}" Margin="0" VerticalAlignment="Center" Text="Fare ve klavye geçişi" />
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Note}"
+                                       Margin="0,6,0,10"
+                                       Text="Bilgisayarları masadaki yerlerine göre sürükleyin. Fare bir ekranın kenarından yanındaki bilgisayara, oradan da onun yanındakine geçer; hepsini bu bilgisayarın faresi ve klavyesi yönetir. Düzen öbür bilgisayarlara da gider. Altlarındaki kısayolla da geçebilirsiniz." />
+                            <Border CornerRadius="8" Background="{DynamicResource SubtleFillColorSecondaryBrush}" Padding="8">
+                                <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
+                                    <Canvas x:Name="LayoutBoard" AutomationProperties.Name="Fare geçişi düzeni" />
+                                </Viewbox>
+                            </Border>
+                            <TextBlock x:Name="LayoutSpareTitle" Style="{StaticResource Note}" Margin="0,10,0,6" Text="Düzende olmayanlar: eklemek için tıklayın" />
+                            <WrapPanel x:Name="LayoutSpare" />
+                            <TextBlock x:Name="LayoutResult" Style="{StaticResource HideWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,6,0,0" />
+
+                            <Expander Header="Geçiş ayarları" Margin="0,10,0,0">
+                                <StackPanel Margin="0,8,0,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Geçiş:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                        <ComboBox x:Name="PeerEdgeModePicker" Width="280" AutomationProperties.Name="Geçiş biçimi" SelectionChanged="OnPeerEdgeModeChanged">
+                                            <ComboBoxItem Tag="push" Content="Kenara dayayıp itince" />
+                                            <ComboBoxItem Tag="ctrl" Content="Ctrl basılıyken kenara itince" />
+                                            <ComboBoxItem Tag="hotkey" Content="Sadece kısayolla" />
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <CheckBox x:Name="PeerClipboardSyncBox" Margin="0,8,0,0" Content="Fare geçerken panoyu ve panodaki dosyaları, klasörleri de geçir" Click="OnPeerMouseSettingChanged" />
+                                    <CheckBox x:Name="PeerSkipFullscreenBox" Margin="0,6,0,0" Content="Tam ekran oyun ya da video açıkken kenardan geçme" Click="OnPeerMouseSettingChanged" />
+                                    <CheckBox x:Name="PeerKeepAwakeBox" Margin="0,6,0,0" Content="Kullanırken öbür bilgisayarlar uykuya ve ekran koruyucuya geçmesin" Click="OnPeerMouseSettingChanged" />
+                                    <CheckBox x:Name="PeerLockTogetherBox" Margin="0,6,0,0" Content="Bu bilgisayar kilitlenince öbürlerini de kilitle" Click="OnPeerMouseSettingChanged" />
+                                    <CheckBox x:Name="PeerTypeBothBox" Margin="0,6,0,0" Content="Yazdıklarımı düzendeki bütün bilgisayarlara birden yaz" Click="OnPeerMouseSettingChanged" />
+                                    <TextBlock Style="{StaticResource Note}"
+                                               Margin="0,8,0,0"
+                                               Text="Dosya sürüklerken kenara gelince bırakma alanı açılır. Fareyi geçireceğiniz her bilgisayarda &quot;Fareyle ve klavyeyle kullanabilsin&quot; izni açık olmalı. Bağlantı koparsa fare bu bilgisayara döner." />
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
+                    </Border>
+
+                    <Border x:Name="PeerConversation" Grid.Row="4" Style="{StaticResource Card}" Margin="0">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="280" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Sil" AutomationProperties.Name="Bilgisayarı sil" Click="OnRemovePeer" />
+                                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Bilgisayar ekle" Click="OnToggleAddPeer" />
+                                <Ellipse x:Name="PeerDot" DockPanel.Dock="Right" Width="9" Height="9" Margin="10,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock x:Name="PeerState" DockPanel.Dock="Right" Style="{StaticResource Note}" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                <ComboBox x:Name="PeerPicker"
+                                          DisplayMemberPath="Name"
+                                          AutomationProperties.Name="Bilgisayar"
+                                          SelectionChanged="OnPeerPicked" />
+                            </DockPanel>
+
+                            <WrapPanel Grid.Row="1" Margin="0,12,0,0">
+                                <Button Margin="0,0,8,8" Style="{StaticResource PrimaryButton}" Content="Ekranını gör" Click="OnViewPeerScreen" />
+                                <Button Margin="0,0,8,8" Content="Yönet" AutomationProperties.Name="Bilgisayarı yönet" Click="OnManagePeer" />
+                                <Button Margin="0,0,8,8" Content="Dosyalarına göz at" AutomationProperties.Name="Bilgisayarın paylaştığı klasörlere göz at" Click="OnBrowsePeerFiles" />
+                                <Button x:Name="PeerListenButton" Margin="0,0,8,8" Content="Sesini dinle" Click="OnListenPeer" />
+                                <Button x:Name="PeerWakeButton" Margin="0,0,8,8" Content="Uyandır" ToolTip="Kapalı ya da uykudaki bilgisayarı ağdan açar (Wake-on-LAN)." Click="OnWakePeer" />
+                            </WrapPanel>
+
+                            <Grid Grid.Row="3" Margin="0,10">
+                                <ScrollViewer x:Name="PeerMessagesScroll" VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl x:Name="PeerMessages" AutomationProperties.Name="Yazışma">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border x:Name="Bubble"
+                                                        HorizontalAlignment="Left"
+                                                        MaxWidth="520"
+                                                        Margin="0,3"
+                                                        Padding="12,7"
+                                                        CornerRadius="10"
+                                                        Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                                                    <Border.ContextMenu>
+                                                        <ContextMenu>
+                                                            <MenuItem Header="Kopyala" Click="OnCopyPeerMessage" />
+                                                        </ContextMenu>
+                                                    </Border.ContextMenu>
+                                                    <StackPanel>
+                                                        <TextBlock x:Name="BubbleText" Text="{Binding Text}" TextWrapping="Wrap" />
+                                                        <TextBlock x:Name="BubbleTime" Text="{Binding Time}" FontSize="11" Margin="0,2,0,0" HorizontalAlignment="Right" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                    </StackPanel>
+                                                </Border>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding Mine}" Value="True">
+                                                        <Setter TargetName="Bubble" Property="HorizontalAlignment" Value="Right" />
+                                                        <Setter TargetName="Bubble" Property="Background" Value="{StaticResource BrandBrush}" />
+                                                        <Setter TargetName="BubbleText" Property="Foreground" Value="{StaticResource BrandInkBrush}" />
+                                                        <Setter TargetName="BubbleTime" Property="Foreground" Value="{StaticResource BrandInkBrush}" />
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                                <TextBlock x:Name="PeerMessagesEmpty"
+                                           Style="{StaticResource Note}"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           Text="Henüz mesaj yok." />
+                            </Grid>
+
+                            <DockPanel Grid.Row="4">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Content="Gönder" Click="OnSendPeerMessage" />
+                                <TextBox x:Name="PeerMessageBox"
+                                         AutomationProperties.Name="Mesaj"
+                                         PreviewKeyDown="OnPeerMessageKeyDown" />
+                            </DockPanel>
+                            <WrapPanel Grid.Row="5" Margin="0,8,0,0">
+                                <Button Margin="0,0,8,0" Content="Dosya gönder" AutomationProperties.Name="Bilgisayara dosya gönder" Click="OnSendPeerFile" />
+                                <Button Margin="0,0,8,0" Content="Klasör gönder" AutomationProperties.Name="Bilgisayara klasör gönder" Click="OnSendPeerFolder" />
+                                <Button Margin="0,0,8,0" Content="Panoyu gönder" AutomationProperties.Name="Bilgisayara panoyu gönder" Click="OnSendPeerClipboard" />
+                                <Button Content="Kısayollarını çalıştır" AutomationProperties.Name="Bilgisayarın kısayollarından birini çalıştır" Click="OnRunPeerShortcut" />
+                            </WrapPanel>
+                            <TextBlock x:Name="PeerResult" Grid.Row="6" Style="{StaticResource HideWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,6,0,0" />
+                        </Grid>
+                    </Border>
+                </Grid>
+                </ScrollViewer>
+
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Style="{StaticResource PageBody}">
+                        <TextBlock Style="{StaticResource PageTitle}" Text="Televizyon" />
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Heading}" Text="Televizyonlarım" />
+                                <TextBlock Style="{StaticResource Note}"
+                                           Margin="0,0,0,10"
+                                           Text="Google TV'yi bu bilgisayardan kumanda gibi kullanın. İlk açılışta televizyonda çıkan kodu bir kez yazarsınız. Televizyonun ekranını da görmek için televizyona Köprü TV uygulamasını kurun." />
+                                <ListBox x:Name="TvList"
+                                         MinHeight="60"
+                                         MaxHeight="220"
+                                         AutomationProperties.Name="Televizyonlar"
+                                         MouseDoubleClick="OnOpenTv" />
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Content="Kumandayı aç" Click="OnOpenTv" />
+                                    <Button Content="Listeden kaldır" Click="OnRemoveTv" />
+                                </WrapPanel>
+                                <TextBlock x:Name="TvListResult" Style="{StaticResource HideWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Heading}" Text="Televizyon ekle" />
+                                <TextBlock Style="{StaticResource Note}"
+                                           Margin="0,0,0,10"
+                                           Text="Televizyon açık ve bu bilgisayarla aynı ağda olmalı." />
+                                <Button x:Name="TvFindButton" HorizontalAlignment="Left" Content="Ağda ara" Click="OnFindTvs" />
+                                <ListBox x:Name="TvFoundList"
+                                         Margin="0,8,0,0"
+                                         MinHeight="40"
+                                         MaxHeight="160"
+                                         Visibility="Collapsed"
+                                         AutomationProperties.Name="Bulunan televizyonlar"
+                                         MouseDoubleClick="OnAddFoundTv" />
+                                <Button x:Name="TvAddFoundButton" Margin="0,8,0,0" HorizontalAlignment="Left" Content="Seçileni ekle" Click="OnAddFoundTv" Visibility="Collapsed" />
+                                <TextBlock Text="Bulunamazsa televizyonun adresini yazın (televizyonda Ayarlar > Ağ ve İnternet'te görünür):" Margin="0,14,0,4" TextWrapping="Wrap" />
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Ekle" Click="OnAddTvByAddress" />
+                                    <TextBox x:Name="TvAddressBox" AutomationProperties.Name="Televizyonun adresi" VerticalContentAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock x:Name="TvAddResult" Style="{StaticResource HideWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Style="{StaticResource PageBody}">
+                        <TextBlock Style="{StaticResource PageTitle}" Text="Bağlantı" />
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE702;" />
+                                    <TextBlock Style="{StaticResource Heading}" Text="Bluetooth" Margin="10,0,0,0" />
+                                </StackPanel>
+                                <TextBlock x:Name="BluetoothState" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock x:Name="BluetoothSteps" Style="{StaticResource Note}" Margin="0,6,0,12" LineHeight="22" />
+                                <Button HorizontalAlignment="Left" Content="Bluetooth ayarlarını aç" Click="OnOpenBluetoothSettings" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE701;" />
+                                    <TextBlock Style="{StaticResource Heading}" Text="Wi-Fi" Margin="10,0,0,0" />
+                                </StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <!-- Tema ne olursa olsun kod beyaz zeminde kalmalı, yoksa telefon okuyamaz. -->
+                                    <Border Background="White" CornerRadius="6" Padding="6" VerticalAlignment="Top" HorizontalAlignment="Left">
+                                        <Image x:Name="QrImage"
+                                               Width="180"
+                                               Height="180"
+                                               RenderOptions.BitmapScalingMode="NearestNeighbor"
+                                               AutomationProperties.Name="Telefonla okutulacak QR kod" />
+                                    </Border>
+
+                                    <StackPanel x:Name="WifiInfo" Grid.Column="1" Margin="16,0,0,0">
+                                        <TextBlock x:Name="WifiState" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock Style="{StaticResource Note}"
+                                                   Margin="0,6,0,12"
+                                                   Text="Telefondaki uygulamada &quot;Kodu tara&quot;ya basın. Uygulama yoksa kodu kamerayla okutup tarayıcıdan bağlanın; sertifika uyarısında &quot;Gelişmiş&quot;ten devam edin." />
+                                        <Button x:Name="CopyButton" HorizontalAlignment="Left" Content="Adresi kopyala" Click="OnCopyAddress" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Border x:Name="FirewallWarning" Style="{StaticResource Warning}">
+                                    <StackPanel>
+                                        <TextBlock TextWrapping="Wrap"
+                                                   Margin="0,0,0,10"
+                                                   Text="Güvenlik duvarı telefonun bağlanmasını engelliyor olabilir. İzin vermek için Windows onay soracak." />
+                                        <Button x:Name="FirewallButton" HorizontalAlignment="Left" Content="Bağlantıya izin ver" Click="OnAllowFirewall" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE774;" />
+                                    <TextBlock Style="{StaticResource Heading}" Text="İnternet" Margin="10,0,0,0" />
+                                </StackPanel>
+                                <CheckBox x:Name="RemoteAccessBox"
+                                          Content="Bilgisayarı internete aç"
+                                          Margin="0,0,0,8"
+                                          Checked="OnRemoteAccessChanged"
+                                          Unchecked="OnRemoteAccessChanged" />
+                                <TextBlock x:Name="RemoteState" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock x:Name="RemoteNote" Style="{StaticResource Note}" Margin="0,6,0,12" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="RemoteBox" AutomationProperties.Name="Tünel adresi" VerticalContentAlignment="Center" />
+                                    <Button x:Name="RemoteSave" Grid.Column="1" Margin="8,0,0,0" Content="Kaydet" Click="OnSaveRemote" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE88E;" />
+                                    <TextBlock Style="{StaticResource Heading}" Text="USB" Margin="10,0,0,0" />
+                                </StackPanel>
+                                <CheckBox x:Name="UsbBox"
+                                          Content="USB bağlantısını kullan"
+                                          Checked="OnUsbChanged"
+                                          Unchecked="OnUsbChanged" />
+                                <TextBlock x:Name="UsbState" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                <TextBlock Style="{StaticResource Note}" Margin="0,6,0,12" LineHeight="22"
+                                           Text="1. Telefonda USB hata ayıklamayı açın ve kabloyu takın.&#10;2. Telefona eşleşme bilgisini gönderin.&#10;3. Uygulamada USB'yi seçip Başlat'a basın." />
+                                <WrapPanel>
+                                    <Button x:Name="PairButton" Content="Eşleşme bilgisini gönder" Margin="0,0,8,0" Click="OnSendPairing" IsEnabled="False" />
+                                    <Button x:Name="AdbButton" Content="adb indirme sayfasını aç" Click="OnOpenAdbPage" Visibility="Collapsed" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Style="{StaticResource PageBody}">
+                        <TextBlock Style="{StaticResource PageTitle}" Text="Kısayollar" />
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Note}"
+                                           Margin="0,0,0,10"
+                                           Text="Buraya eklediğiniz program ve siteler telefondaki Kumanda ekranından açılır. Telefon başka bir şey açamaz." />
+                                <ListBox x:Name="ShortcutList"
+                                         DisplayMemberPath="Label"
+                                         MinHeight="60"
+                                         MaxHeight="220"
+                                         AutomationProperties.Name="Kısayollar" />
+                                <Button Margin="0,8,0,0" HorizontalAlignment="Left" Content="Seçileni sil" Click="OnRemoveShortcut" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Heading}" Text="Yeni kısayol" />
+                                <TextBlock Text="Ad" Margin="0,0,0,4" />
+                                <TextBox x:Name="ShortcutName" AutomationProperties.Name="Kısayol adı" />
+                                <TextBlock Text="Program yolu ya da site adresi" Margin="0,10,0,4" />
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Seç" Click="OnBrowseShortcut" />
+                                    <TextBox x:Name="ShortcutTarget" AutomationProperties.Name="Kısayol hedefi" />
+                                </DockPanel>
+                                <Button Style="{StaticResource PrimaryButton}" Margin="0,12,0,0" HorizontalAlignment="Left" Content="Ekle" Click="OnAddShortcut" />
+                                <TextBlock x:Name="ShortcutResult" Style="{StaticResource HideWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Style="{StaticResource PageBody}">
+                        <TextBlock Style="{StaticResource PageTitle}" Text="Ayarlar" />
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Heading}" Text="Genel" />
+                                <CheckBox x:Name="StartupBox"
+                                          Content="Windows açılınca arka planda başlat"
+                                          Checked="OnStartupChanged"
+                                          Unchecked="OnStartupChanged" />
+                                <CheckBox x:Name="CloseToTrayBox"
+                                          Margin="0,8,0,0"
+                                          Content="Pencere kapatılınca saatin yanında çalışmaya devam et"
+                                          Checked="OnCloseToTrayChanged"
+                                          Unchecked="OnCloseToTrayChanged" />
+                                <CheckBox x:Name="IndicatorBox"
+                                          Margin="0,8,0,0"
+                                          Content="Mikrofon sessizdeyken ekranda uyarı göster"
+                                          Checked="OnIndicatorChanged"
+                                          Unchecked="OnIndicatorChanged" />
+                                <CheckBox x:Name="KeepAwakeBox"
+                                          Margin="0,8,0,0"
+                                          Content="Telefon bağlıyken ekran kapanmasın"
+                                          Checked="OnKeepAwakeChanged"
+                                          Unchecked="OnKeepAwakeChanged" />
+                                <CheckBox x:Name="EdgeSwitchBox"
+                                          Margin="0,8,0,0"
+                                          Content="Fare ekranın sağ kenarından telefona geçsin"
+                                          Checked="OnEdgeSwitchChanged"
+                                          Unchecked="OnEdgeSwitchChanged" />
+                                <TextBlock Style="{StaticResource Note}"
+                                           Margin="28,2,0,0"
+                                           Text="Telefonda Köprü'nün erişilebilirlik ayarı açık olmalı. Telefonun sol kenarından ya da Esc ile geri dönülür." />
+                                <TextBlock x:Name="HotkeyState" Style="{StaticResource Note}" Margin="0,12,0,0" />
+                                <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0" Text="Tam ekran: F11. Çıkmak için F11 ya da Esc." />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Heading}" Text="Telefonun izinleri" />
+                                <CheckBox x:Name="PhoneControlBox"
+                                          Content="Telefondan kontrole izin ver"
+                                          Checked="OnPhoneControlChanged"
+                                          Unchecked="OnPhoneControlChanged" />
+                                <TextBlock Style="{StaticResource Note}"
+                                           Margin="0,4,0,0"
+                                           Text="Açıkken telefon bilgisayarı kilitleyebilir, uyutabilir, kapatabilir; fareyi ve klavyeyi kullanabilir, panoyu okuyabilir, sesi ve medyayı yönetebilir." />
+                                <TextBlock x:Name="LastCommandText" Style="{StaticResource Note}" Margin="0,4,0,12" />
+
+                                <CheckBox x:Name="ScreenBox"
+                                          Content="Telefondan ekranı görmeye izin ver"
+                                          Checked="OnScreenChanged"
+                                          Unchecked="OnScreenChanged" />
+                                <TextBlock Style="{StaticResource Note}"
+                                           Margin="0,4,0,12"
+                                           Text="Açıkken eşleşmiş telefon ekranınızda ne varsa görebilir. Uzaktan kullanmak için kontrol izni de açık olmalı." />
+
+                                <CheckBox x:Name="FileBox"
+                                          Content="Dosya alışverişine izin ver"
+                                          Checked="OnFileChanged"
+                                          Unchecked="OnFileChanged" />
+                                <TextBlock Style="{StaticResource Note}"
+                                           Margin="0,4,0,12"
+                                           Text="Telefon bilgisayardaki dosyaları gezemez, sadece sizin gönderdiğinizi alır. Gönderdikleri aşağıda seçtiğiniz klasöre yazılır." />
+
+                                <CheckBox x:Name="AutoClipboardBox"
+                                          Content="Panoyu telefonla otomatik eşitle"
+                                          Checked="OnAutoClipboardChanged"
+                                          Unchecked="OnAutoClipboardChanged" />
+                                <TextBlock Style="{StaticResource Note}"
+                                           Margin="0,4,0,12"
+                                           Text="Bilgisayarda kopyalanan yazı telefona, telefonda kopyalanan yazı bilgisayara geçer. Şifre yöneticilerinin gizli işaretlediği kopyalar gönderilmez." />
+
+                                <CheckBox x:Name="NotifyBox"
+                                          Content="Telefon bildirimlerini göster ve geçmişe kaydet"
+                                          Checked="OnNotifyChanged"
+                                          Unchecked="OnNotifyChanged" />
+
+                                <CheckBox x:Name="ComputerNotifyBox"
+                                          Margin="0,12,0,0"
+                                          Content="Bilgisayar bildirimlerini telefona gönder"
+                                          Checked="OnComputerNotifyChanged"
+                                          Unchecked="OnComputerNotifyChanged" />
+                                <TextBlock Style="{StaticResource Note}"
+                                           Margin="0,4,0,8"
+                                           Text="Açıkken bilgisayara gelen bildirimler, mesaj içerikleriyle birlikte telefondaki uygulamanın Paylaş bölümünde görünür. Son 500 bildirim bu bilgisayarda saklanır." />
+                                <Button HorizontalAlignment="Left" Content="Bu geçmişi temizle" AutomationProperties.Name="Bilgisayar bildirim geçmişini temizle" Click="OnClearComputerNotifications" />
+                                <TextBlock x:Name="ComputerNotifyResult" Style="{StaticResource HideWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,6,0,0" />
+
+                                <CheckBox x:Name="PhoneDataBox"
+                                          Margin="0,16,0,0"
+                                          Content="Telefondan arama, SMS ve rehber bilgisi al"
+                                          Checked="OnPhoneDataChanged"
+                                          Unchecked="OnPhoneDataChanged" />
+                                <TextBlock Style="{StaticResource Note}"
+                                           Margin="0,4,0,8"
+                                           Text="Telefonda da ayrıca açılması gerekir. Gelen arayan, SMS'ler ve rehber bu bilgisayarın diskine hiç yazılmaz; sadece Köprü açıkken bellekte durur. Köprü kapanınca, bu seçenek kapatılınca ya da aşağıdaki düğmeyle silinir." />
+                                <Button HorizontalAlignment="Left" Content="Telefon verilerini şimdi sil" Click="OnWipePhoneData" />
+                                <TextBlock x:Name="PhoneDataResult" Style="{StaticResource HideWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,6,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Heading}" Text="Kayıt klasörleri" />
+
+                                <TextBlock FontWeight="SemiBold" Text="Telefondan gelen dosyalar" />
+                                <TextBlock x:Name="DownloadsPath" Style="{StaticResource Note}" Margin="0,2,0,6" />
+                                <WrapPanel Margin="0,0,0,12">
+                                    <Button Tag="Downloads" Margin="0,0,8,4" Content="Değiştir" Click="OnChooseFolder" AutomationProperties.Name="Dosya klasörünü değiştir" />
+                                    <Button Tag="Downloads" Margin="0,0,8,4" Content="Klasörü aç" Click="OnOpenFolder" AutomationProperties.Name="Dosya klasörünü aç" />
+                                    <Button x:Name="DownloadsReset" Tag="Downloads" Margin="0,0,8,4" Content="Varsayılana dön" Click="OnResetFolder" AutomationProperties.Name="Dosya klasörünü varsayılana döndür" />
+                                </WrapPanel>
+
+                                <TextBlock FontWeight="SemiBold" Text="Kamera fotoğrafları" />
+                                <TextBlock x:Name="PicturesPath" Style="{StaticResource Note}" Margin="0,2,0,6" />
+                                <WrapPanel Margin="0,0,0,12">
+                                    <Button Tag="Pictures" Margin="0,0,8,4" Content="Değiştir" Click="OnChooseFolder" AutomationProperties.Name="Fotoğraf klasörünü değiştir" />
+                                    <Button Tag="Pictures" Margin="0,0,8,4" Content="Klasörü aç" Click="OnOpenFolder" AutomationProperties.Name="Fotoğraf klasörünü aç" />
+                                    <Button x:Name="PicturesReset" Tag="Pictures" Margin="0,0,8,4" Content="Varsayılana dön" Click="OnResetFolder" AutomationProperties.Name="Fotoğraf klasörünü varsayılana döndür" />
+                                </WrapPanel>
+
+                                <TextBlock FontWeight="SemiBold" Text="Kamera videoları" />
+                                <TextBlock x:Name="VideosPath" Style="{StaticResource Note}" Margin="0,2,0,6" />
+                                <WrapPanel Margin="0,0,0,12">
+                                    <Button Tag="Videos" Margin="0,0,8,4" Content="Değiştir" Click="OnChooseFolder" AutomationProperties.Name="Video klasörünü değiştir" />
+                                    <Button Tag="Videos" Margin="0,0,8,4" Content="Klasörü aç" Click="OnOpenFolder" AutomationProperties.Name="Video klasörünü aç" />
+                                    <Button x:Name="VideosReset" Tag="Videos" Margin="0,0,8,4" Content="Varsayılana dön" Click="OnResetFolder" AutomationProperties.Name="Video klasörünü varsayılana döndür" />
+                                </WrapPanel>
+
+                                <TextBlock FontWeight="SemiBold" Text="Ekran görüntüleri" />
+                                <TextBlock x:Name="ScreenshotsPath" Style="{StaticResource Note}" Margin="0,2,0,6" />
+                                <WrapPanel Margin="0,0,0,12">
+                                    <Button Tag="Screenshots" Margin="0,0,8,4" Content="Değiştir" Click="OnChooseFolder" AutomationProperties.Name="Ekran görüntüsü klasörünü değiştir" />
+                                    <Button Tag="Screenshots" Margin="0,0,8,4" Content="Klasörü aç" Click="OnOpenFolder" AutomationProperties.Name="Ekran görüntüsü klasörünü aç" />
+                                    <Button x:Name="ScreenshotsReset" Tag="Screenshots" Margin="0,0,8,4" Content="Varsayılana dön" Click="OnResetFolder" AutomationProperties.Name="Ekran görüntüsü klasörünü varsayılana döndür" />
+                                </WrapPanel>
+
+                                <TextBlock FontWeight="SemiBold" Text="Ses kayıtları" />
+                                <TextBlock x:Name="MusicPath" Style="{StaticResource Note}" Margin="0,2,0,6" />
+                                <WrapPanel>
+                                    <Button Tag="Music" Margin="0,0,8,4" Content="Değiştir" Click="OnChooseFolder" AutomationProperties.Name="Kayıt klasörünü değiştir" />
+                                    <Button Tag="Music" Margin="0,0,8,4" Content="Klasörü aç" Click="OnOpenFolder" AutomationProperties.Name="Kayıt klasörünü aç" />
+                                    <Button x:Name="MusicReset" Tag="Music" Margin="0,0,8,4" Content="Varsayılana dön" Click="OnResetFolder" AutomationProperties.Name="Kayıt klasörünü varsayılana döndür" />
+                                </WrapPanel>
+
+                                <TextBlock x:Name="FolderResult" Style="{StaticResource HideWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <Button HorizontalAlignment="Left" Margin="0,0,0,8" Content="Programdan çık" Click="OnExitClicked" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+
+        <!-- Kamera tam ekranı: sadece görüntü. -->
+        <Grid x:Name="CameraOverlay" Grid.ColumnSpan="2" Background="Black" Visibility="Collapsed">
+            <Image x:Name="OverlayPreview"
+                   Stretch="Uniform"
+                   RenderOptions.BitmapScalingMode="HighQuality"
+                   AutomationProperties.Name="Tam ekran kamera görüntüsü" />
+            <Button HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Margin="16"
+                    Content="Tam ekrandan çık"
+                    Click="OnExitFullscreen" />
+        </Grid>
+    </Grid>
+</Window>

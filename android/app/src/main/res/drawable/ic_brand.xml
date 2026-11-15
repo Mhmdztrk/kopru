@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bildirim ve kısayol ikonu (24dp): ince çizgiler bu boyutta karışacağı için sade kesim, iki kalın su çizgisi. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <group android:translateY="10">
+        <path android:fillColor="#FFFFFF" android:pathData="M28.72,116A100,100 0 0,1 227.28,116L188.83,116A62,62 0 0,0 67.17,116Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M42,148H214A10,10 0 0,1 214,168H42A10,10 0 0,1 42,148ZM70,180H186A10,10 0 0,1 186,200H70A10,10 0 0,1 70,180Z" />
+    </group>
+</vector>

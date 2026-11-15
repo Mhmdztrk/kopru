@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:scrollbars="none">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="20dp">
+
+        <TextView style="@style/CardTitle" android:text="@string/manage_title" />
+
+        <TextView
+            android:id="@+id/manage_mouse_label"
+            style="@style/Note"
+            android:layout_marginTop="12dp" />
+
+        <com.google.android.material.slider.Slider
+            android:id="@+id/manage_mouse_speed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:contentDescription="@string/manage_mouse_speed_title"
+            android:stepSize="0.1"
+            android:value="1"
+            android:valueFrom="0.5"
+            android:valueTo="3"
+            app:labelBehavior="gone"
+            app:tickVisible="false" />
+
+        <TextView
+            android:id="@+id/manage_scroll_label"
+            style="@style/Note" />
+
+        <com.google.android.material.slider.Slider
+            android:id="@+id/manage_scroll_speed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:contentDescription="@string/manage_scroll_speed_title"
+            android:stepSize="0.1"
+            android:value="1"
+            android:valueFrom="0.5"
+            android:valueTo="3"
+            app:labelBehavior="gone"
+            app:tickVisible="false" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/manage_natural"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/manage_natural" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/manage_tap"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/manage_tap" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/manage_keybar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/manage_keybar" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/manage_keep_on"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/manage_keep_on" />
+
+        <TextView
+            style="@style/CardTitle"
+            android:layout_marginTop="16dp"
+            android:text="@string/screen_title" />
+
+        <TextView
+            style="@style/Note"
+            android:layout_marginTop="8dp"
+            android:text="@string/manage_touch_title" />
+
+        <com.google.android.material.button.MaterialButtonToggleGroup
+            android:id="@+id/manage_touch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            app:selectionRequired="true"
+            app:singleSelection="true">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/manage_touch_direct"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/manage_touch_direct" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/manage_touch_cursor"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/manage_touch_cursor" />
+        </com.google.android.material.button.MaterialButtonToggleGroup>
+
+        <TextView
+            android:id="@+id/manage_touch_note"
+            style="@style/Note"
+            android:layout_marginTop="4dp" />
+
+        <TextView
+            style="@style/Note"
+            android:layout_marginTop="12dp"
+            android:text="@string/manage_double_title" />
+
+        <com.google.android.material.button.MaterialButtonToggleGroup
+            android:id="@+id/manage_double"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            app:selectionRequired="true"
+            app:singleSelection="true">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/manage_double_zoom"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/manage_double_zoom" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/manage_double_click"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/mouse_double" />
+        </com.google.android.material.button.MaterialButtonToggleGroup>
+
+        <TextView
+            style="@style/Note"
+            android:layout_marginTop="12dp"
+            android:text="@string/manage_quality_title" />
+
+        <com.google.android.material.button.MaterialButtonToggleGroup
+            android:id="@+id/manage_quality"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            app:selectionRequired="true"
+            app:singleSelection="true">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/manage_quality_low"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/manage_quality_low" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/manage_quality_auto"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1.2"
+                android:maxLines="1"
+                android:paddingLeft="4dp"
+                android:paddingRight="4dp"
+                android:text="@string/manage_quality_auto" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/manage_quality_high"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/manage_quality_high" />
+        </com.google.android.material.button.MaterialButtonToggleGroup>
+
+        <TextView
+            style="@style/Note"
+            android:layout_marginTop="4dp"
+            android:text="@string/manage_quality_note" />
+
+        <TextView
+            style="@style/CardTitle"
+            android:layout_marginTop="16dp"
+            android:text="@string/manage_gestures_title" />
+
+        <TextView
+            style="@style/Note"
+            android:layout_marginTop="4dp"
+            android:text="@string/manage_gestures" />
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

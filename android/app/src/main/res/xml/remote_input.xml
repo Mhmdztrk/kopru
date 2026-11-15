@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bilgisayarın faresi ve klavyesiyle telefonu kullanma. Olay dinlemez; sadece dokunma hareketi yapar ve odaktaki yazı alanına yazar. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/remote_input_description"
+    android:notificationTimeout="100" />

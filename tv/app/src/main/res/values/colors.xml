@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Telefon uygulamasının koyu renkleri; televizyon her zaman koyu. -->
+    <color name="launcher_background">#0FB5AE</color>
+    <color name="brand_primary">#4FDAD1</color>
+    <color name="brand_on_primary">#003734</color>
+    <color name="surface">#0E1514</color>
+    <color name="surface_container">#1A2120</color>
+    <color name="surface_container_high">#252B2A</color>
+    <color name="on_surface">#DDE4E2</color>
+    <color name="on_surface_variant">#BEC9C6</color>
+    <color name="live">#FF8A75</color>
+</resources>

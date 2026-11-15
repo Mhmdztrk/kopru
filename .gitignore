@@ -1,0 +1,29 @@
+# Derleme çıktıları ve sürüm dosyaları (exe, APK, aab): depoya girmez
+dist/
+**/bin/
+**/obj/
+**/build/
+.gradle/
+.kotlin/
+captures/
+.cxx/
+*.apk
+*.aab
+
+# Google Play yükleme anahtarı ve şifresi: ASLA yüklenmez, ayrıca yedeklenir
+imza/
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Yerel ayarlar ve geçici dosyalar
+local.properties
+.idea/
+.vs/
+*.iml
+*.user
+*.suo
+*.log
+.DS_Store
+Thumbs.db
