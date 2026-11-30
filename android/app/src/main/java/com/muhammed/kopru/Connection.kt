@@ -73,21 +73,41 @@ object Links {
 
     // Sadece kullanıcının seçtiği yol kullanılır. Çalışmazsa başka yola geçilmez, hangi yoldan bağlı olduğu hep bellidir.
     // Wi-Fi'da bilgisayarın adresine, USB'de adb'nin yönlendirdiği yerel porta, internette tünel adresine bağlanır.
-    fun openTls(pairing: Pairing, mode: LinkMode, readTimeoutMs: Int = 0): Connection = when (mode) {
-        LinkMode.BLUETOOTH -> throw IOException(NEEDS_NETWORK)
-        LinkMode.WIFI -> openDirect(pairing, pairing.host, readTimeoutMs)
-        LinkMode.USB -> openDirect(pairing, LOOPBACK, readTimeoutMs)
-        LinkMode.INTERNET -> {
-            val remote = pairing.remote ?: throw IOException(NO_REMOTE)
-            secure(WebSocketTunnel.open(remote, CONNECT_TIMEOUT_MS), pairing, remote, readTimeoutMs, viaTunnel = true)
+    // Eşleşme her seferinde ayarlardan okunur: Wi-Fi'da adres değişip yeniden bulunduysa yenisi kullanılır.
+    fun openTls(prefs: Prefs, mode: LinkMode, readTimeoutMs: Int = 0): Connection {
+        val pairing = prefs.pairing ?: throw IOException("Eşleşme yok")
+        return when (mode) {
+            LinkMode.BLUETOOTH -> throw IOException(NEEDS_NETWORK)
+            LinkMode.WIFI -> openWifi(prefs, pairing, readTimeoutMs)
+            LinkMode.USB -> openDirect(pairing, LOOPBACK, pairing.port, readTimeoutMs)
+            LinkMode.INTERNET -> {
+                val remote = pairing.remote ?: throw IOException(NO_REMOTE)
+                secure(WebSocketTunnel.open(remote, CONNECT_TIMEOUT_MS), pairing, remote, readTimeoutMs, viaTunnel = true)
+            }
         }
     }
 
-    private fun openDirect(pairing: Pairing, host: String, readTimeoutMs: Int): Connection {
+    // Kayıtlı adres cevap vermezse bilgisayar ağda parmak iziyle aranır (bkz. LanFinder). Bulunan adres kaydedilir:
+    // bilgisayarın adresi değişse de kod yeniden okutulmadan bağlanılır. Sertifika yine parmak iziyle doğrulandığı için
+    // ağdaki başka bir cihaz kendini bilgisayar diye gösteremez; adres de ancak doğrulanmış bağlantıdan sonra kaydedilir.
+    private fun openWifi(prefs: Prefs, pairing: Pairing, readTimeoutMs: Int): Connection {
+        try {
+            return openDirect(pairing, pairing.host, pairing.port, readTimeoutMs)
+        } catch (e: IOException) {
+            // Eski adres artık başka bir cihazda olabilir (sertifika tutmaz): o durumda da aranır.
+            val found = LanFinder.find(pairing.fingerprint) ?: throw e
+            if (found.host == pairing.host && found.port == pairing.port) throw e
+            val link = openDirect(pairing, found.host, found.port, readTimeoutMs)
+            prefs.learnAddress(pairing.fingerprint, found.host, found.port)
+            return link
+        }
+    }
+
+    private fun openDirect(pairing: Pairing, host: String, port: Int, readTimeoutMs: Int): Connection {
         val raw = Socket()
         try {
             raw.tcpNoDelay = true
-            raw.connect(InetSocketAddress(host, pairing.port + 1), CONNECT_TIMEOUT_MS)
+            raw.connect(InetSocketAddress(host, port + 1), CONNECT_TIMEOUT_MS)
         } catch (e: IOException) {
             raw.close()
             throw e
@@ -130,7 +150,7 @@ object Links {
     // version: selamdaki sayı alanı; ekran akışı yeni sürümü bununla ister (bkz. ScreenFeed).
     fun openPaired(prefs: Prefs, kind: String, readTimeoutMs: Int = 0, version: Int = 0): Connection {
         val pairing = prefs.pairing ?: throw IOException("Eşleşme yok")
-        val link = openTls(pairing, prefs.mode, readTimeoutMs)
+        val link = openTls(prefs, prefs.mode, readTimeoutMs)
         link.output.write(hello(kind, version, pairing.token))
         link.output.flush()
         return link

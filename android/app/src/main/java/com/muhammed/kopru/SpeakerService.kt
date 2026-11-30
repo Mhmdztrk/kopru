@@ -54,9 +54,7 @@ class SpeakerService : Service() {
         val channel = NotificationChannel(CHANNEL_ID, getString(R.string.speaker_channel_name), NotificationManager.IMPORTANCE_LOW)
         manager.createNotificationChannel(channel)
 
-        val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
-        )
+        val open = Pages.open(this, Pages.MIC)
         val stop = PendingIntent.getService(
             this, 4, Intent(this, SpeakerService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
         )
@@ -96,7 +94,7 @@ class SpeakerService : Service() {
                     LinkMode.BLUETOOTH -> Links.openBluetooth(
                         this, address ?: throw IOException("Bilgisayar seçilmedi"), Links.SPEAKER_SERVICE,
                     )
-                    else -> Links.openTls(pairing ?: throw IOException("Eşleşme yok"), mode)
+                    else -> Links.openTls(prefs, mode)
                 }
                 connection = link
                 val token = if (mode == LinkMode.BLUETOOTH) null else pairing?.token

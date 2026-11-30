@@ -30,6 +30,7 @@ sealed class MicServer
     readonly Timer _idleCheck;
     readonly BluetoothServer _bluetooth;
     readonly LinkServer _link;
+    readonly PhoneLocator _locator;
     readonly string _url;
     readonly string _pairingLink;
     WebApplication? _web;
@@ -75,6 +76,8 @@ sealed class MicServer
         {
             OfferFile = Files.Offer,
         };
+        // Telefon, bilgisayarın adresi değişince onu ağda bununla bulur (bkz. Android'deki LanFinder).
+        _locator = new PhoneLocator(fingerprint, port);
         Discovery = new PeerDiscovery(Peers.OwnFingerprint, Peers.OwnName, port);
         // Eşleşmiş bilgisayarın adresi değiştiyse aramada görülen yeni adresi kaydedilir; yeniden eklemek gerekmez.
         Discovery.Changed += () => Peers.UpdateAddresses(Discovery.Found);
@@ -185,6 +188,7 @@ sealed class MicServer
         {
             WifiError = $"{_port} ya da {_port + 1} portu kullanımda.";
         }
+        WifiError ??= _locator.Error;
 
         try
         {
@@ -210,6 +214,7 @@ sealed class MicServer
     {
         await _idleCheck.DisposeAsync();
         Discovery.Dispose();
+        _locator.Dispose();
         ComputerNotifications.Dispose();
         Usb.Dispose();
         _bluetooth.Dispose();

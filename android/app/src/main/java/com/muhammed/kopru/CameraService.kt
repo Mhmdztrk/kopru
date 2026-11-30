@@ -154,9 +154,7 @@ class CameraService : Service() {
         val channel = NotificationChannel(CHANNEL_ID, getString(R.string.camera_channel_name), NotificationManager.IMPORTANCE_LOW)
         manager.createNotificationChannel(channel)
 
-        val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
-        )
+        val open = Pages.open(this, Pages.CAMERA)
         val stop = PendingIntent.getService(
             this, 3, Intent(this, CameraService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
         )

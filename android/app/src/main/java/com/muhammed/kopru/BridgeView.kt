@@ -21,7 +21,8 @@ import kotlin.math.sin
 // çizim süs sayılır, ekran okuyucuya okunmaz. Sistemde animasyonlar kapalıysa noktalar yerinde durur.
 class BridgeView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
-    enum class State { CONNECTING, FAILED }
+    // IDLE: bağlanılmıyor (kesik çizgi, hareket yok). CONNECTED: dolu köprü.
+    enum class State { CONNECTING, FAILED, IDLE, CONNECTED }
 
     var state = State.CONNECTING
         set(value) {
@@ -93,22 +94,36 @@ class BridgeView(context: Context, attrs: AttributeSet?) : View(context, attrs) 
 
     override fun onDraw(canvas: Canvas) {
         val length = measure.length
-        if (state == State.FAILED) {
-            // Kopuk köprü: renk değil, ortadaki boşluk anlatır.
-            arcPaint.color = brokenColor
-            arcPaint.pathEffect = null
-            drawPiece(canvas, 0f, length * BREAK_START)
-            drawPiece(canvas, length * BREAK_END, length)
-        } else {
-            arcPaint.color = waitingColor
-            arcPaint.pathEffect = dashes
-            canvas.drawPath(arc, arcPaint)
-            for (i in 0 until DOTS) {
-                val t = (phase + i.toFloat() / DOTS) % 1f
-                measure.getPosTan(length * t, point, null)
-                // Uçlarda solar: noktalar telefondan çıkıp bilgisayara girer gibi görünür.
-                dotPaint.alpha = (sin(t * PI) * 255).toInt()
-                canvas.drawCircle(point[0], point[1], DOT_DP * density, dotPaint)
+        when (state) {
+            State.FAILED -> {
+                // Kopuk köprü: renk değil, ortadaki boşluk anlatır.
+                arcPaint.color = brokenColor
+                arcPaint.pathEffect = null
+                drawPiece(canvas, 0f, length * BREAK_START)
+                drawPiece(canvas, length * BREAK_END, length)
+            }
+            State.CONNECTED -> {
+                arcPaint.color = dotPaint.color
+                arcPaint.alpha = 255
+                arcPaint.pathEffect = null
+                canvas.drawPath(arc, arcPaint)
+            }
+            State.IDLE -> {
+                arcPaint.color = waitingColor
+                arcPaint.pathEffect = dashes
+                canvas.drawPath(arc, arcPaint)
+            }
+            State.CONNECTING -> {
+                arcPaint.color = waitingColor
+                arcPaint.pathEffect = dashes
+                canvas.drawPath(arc, arcPaint)
+                for (i in 0 until DOTS) {
+                    val t = (phase + i.toFloat() / DOTS) % 1f
+                    measure.getPosTan(length * t, point, null)
+                    // Uçlarda solar: noktalar telefondan çıkıp bilgisayara girer gibi görünür.
+                    dotPaint.alpha = (sin(t * PI) * 255).toInt()
+                    canvas.drawCircle(point[0], point[1], DOT_DP * density, dotPaint)
+                }
             }
         }
 

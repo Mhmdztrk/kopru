@@ -88,9 +88,7 @@ class MicService : Service() {
     }
 
     private fun buildNotification(): Notification {
-        val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
-        )
+        val open = Pages.open(this, Pages.MIC)
         val stop = PendingIntent.getService(
             this, 1, Intent(this, MicService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
         )
@@ -123,7 +121,7 @@ class MicService : Service() {
             try {
                 val link = when (mode) {
                     LinkMode.BLUETOOTH -> Links.openBluetooth(this, address ?: throw IOException("Bilgisayar seçilmedi"))
-                    else -> Links.openTls(pairing ?: throw IOException("Eşleşme yok"), mode)
+                    else -> Links.openTls(prefs, mode)
                 }
                 connection = link
                 val token = if (mode == LinkMode.BLUETOOTH) null else pairing?.token

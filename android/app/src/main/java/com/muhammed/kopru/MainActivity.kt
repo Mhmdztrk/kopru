@@ -3,6 +3,7 @@ package com.muhammed.kopru
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.PendingIntent
 import android.app.StatusBarManager
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
@@ -11,6 +12,7 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
@@ -51,9 +53,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pages: Map<Int, View>
 
     private lateinit var linkGroup: MaterialButtonToggleGroup
-    private lateinit var linkState: TextView
-    private lateinit var linkNote: TextView
+    private lateinit var linkBridge: BridgeView
+    private lateinit var linkTitle: TextView
+    private lateinit var linkDetail: TextView
+    private lateinit var linkHelp: TextView
     private lateinit var linkToggle: MaterialButton
+    private lateinit var linkStop: MaterialButton
+    private lateinit var linkModeHelp: TextView
     private lateinit var computerLayout: TextInputLayout
     private lateinit var computerMenu: MaterialAutoCompleteTextView
     private lateinit var openBtSettings: MaterialButton
@@ -94,6 +100,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var folderDefault: MaterialButton
     private lateinit var computerSwitch: TextView
     private lateinit var nav: BottomNavigationView
+    private lateinit var pageTitle: TextView
+
+    // Gösterilen sayfa: alt menüdeki sekmelerden biri ya da sağ üstteki düğmeyle açılan Ayarlar.
+    private var shownPage = R.id.nav_link
+
+    // Uygulama açılınca en son seçilen yoldan bir kez kendiliğinden bağlanılır (bkz. onResume).
+    private var autoConnect = false
 
     // Telefonun Bluetooth ile eşleştiği bilgisayarlar. Köprü'ye eklenenler Prefs.computers'ta.
     private var bondedComputers: List<BluetoothDevice> = emptyList()
@@ -114,24 +127,40 @@ class MainActivity : AppCompatActivity() {
         computerSwitch.setOnClickListener { showComputerPicker() }
         shownComputer = prefs.activeComputer?.id
         setUpNavigation()
+        setUpLinkPage()
         setUpMicPage()
         setUpCameraPage()
         setUpRemotePage()
         setUpSharePage()
         setUpSettingsPage()
         // Ekranı gör yatay açılıyor, geri dönünce bu ekran yeniden kuruluyor: seçili sekme kaybolmasın.
-        savedInstanceState?.getInt(STATE_PAGE, 0)?.takeIf { it != 0 }?.let { nav.selectedItemId = it }
+        savedInstanceState?.getInt(STATE_PAGE, 0)?.takeIf { it in pages }?.let { showPage(it) }
+        autoConnect = savedInstanceState == null
 
         if (MicControl.missingPermissions(this).isNotEmpty()) {
             requestPermissions(MicControl.missingPermissions(this), REQUEST_MIC)
         }
         if (prefs.keepConnected) startCompanion()
         handlePairingLink(intent)
+        handlePageIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handlePairingLink(intent)
+        handlePageIntent(intent)
+    }
+
+    // Bildirime dokunuldu: o bildirimin anlattığı sekme açılır (mikrofon, kamera, dosya, bağlantı).
+    private fun handlePageIntent(intent: Intent?) {
+        val page = when (Pages.of(intent)) {
+            Pages.LINK -> R.id.nav_link
+            Pages.MIC -> R.id.nav_mic
+            Pages.CAMERA -> R.id.nav_camera
+            Pages.SHARE -> R.id.nav_share
+            else -> return
+        }
+        showPage(page)
     }
 
     // Pano ancak uygulama öndeyken okunabiliyor: telefonda kopyalanan yazı Köprü açılınca bilgisayara geçer.
@@ -142,7 +171,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putInt(STATE_PAGE, nav.selectedItemId)
+        outState.putInt(STATE_PAGE, shownPage)
     }
 
     override fun onStart() {
@@ -166,6 +195,11 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         CompanionService.wake(this)
         syncComputer()
+        if (autoConnect) {
+            autoConnect = false
+            if (!isLinked()) connect()
+            renderChip()
+        }
         renderCamera()
         renderSpeaker()
     }
@@ -218,46 +252,55 @@ class MainActivity : AppCompatActivity() {
 
     private fun setUpNavigation() {
         pages = mapOf(
+            R.id.nav_link to findViewById(R.id.page_link),
             R.id.nav_mic to findViewById(R.id.page_mic),
             R.id.nav_camera to findViewById(R.id.page_camera),
             R.id.nav_remote to findViewById(R.id.page_remote),
             R.id.nav_share to findViewById(R.id.page_share),
-            R.id.nav_settings to findViewById(R.id.page_settings),
+            R.id.page_settings to findViewById(R.id.page_settings),
         )
         nav = findViewById(R.id.nav)
-        val pageTitle = findViewById<TextView>(R.id.page_title)
+        pageTitle = findViewById(R.id.page_title)
         nav.setOnItemSelectedListener { item ->
-            pages.forEach { (id, page) -> page.visibility = if (id == item.itemId) View.VISIBLE else View.GONE }
-            pageTitle.text = item.title
-            if (item.itemId == R.id.nav_share) renderNotifyButton()
+            showPage(item.itemId)
             true
         }
-        pageTitle.text = nav.menu.findItem(nav.selectedItemId).title
+        // Ayarlar alt menüde değil: açıkken hiçbir sekme seçili görünmez, herhangi birine dokununca oraya dönülür.
+        nav.setOnItemReselectedListener { item -> if (shownPage != item.itemId) showPage(item.itemId) }
+        findViewById<View>(R.id.open_settings).setOnClickListener { showPage(R.id.page_settings) }
+        chip.setOnClickListener { showPage(R.id.nav_link) }
+        showPage(R.id.nav_link)
     }
 
-    private fun setUpMicPage() {
-        linkGroup = findViewById(R.id.link_group)
-        linkState = findViewById(R.id.link_state)
-        linkNote = findViewById(R.id.link_note)
+    private fun showPage(id: Int) {
+        shownPage = id
+        pages.forEach { (key, page) -> page.visibility = if (key == id) View.VISIBLE else View.GONE }
+        val item = nav.menu.findItem(id)
+        nav.menu.setGroupCheckable(0, item != null, true)
+        if (item != null) {
+            item.isChecked = true
+            pageTitle.text = item.title
+        } else {
+            pageTitle.setText(R.string.nav_settings)
+        }
+        if (id == R.id.nav_share) renderNotifyButton()
+    }
+
+    private fun setUpLinkPage() {
+        linkBridge = findViewById(R.id.link_bridge)
+        linkTitle = findViewById(R.id.link_title)
+        linkDetail = findViewById(R.id.link_detail)
+        linkHelp = findViewById(R.id.link_help)
         linkToggle = findViewById(R.id.link_toggle)
+        linkStop = findViewById(R.id.link_stop)
+        linkModeHelp = findViewById(R.id.link_mode_help)
+        linkGroup = findViewById(R.id.link_group)
         computerLayout = findViewById(R.id.computer_layout)
         computerMenu = findViewById(R.id.computer_menu)
         openBtSettings = findViewById(R.id.open_bt_settings)
         pairingRow = findViewById(R.id.pairing_row)
         pairingText = findViewById(R.id.pairing_text)
         scan = findViewById(R.id.scan)
-        qualityMenu = findViewById(R.id.quality_menu)
-        micButton = findViewById(R.id.mic_button)
-        micIcon = findViewById(R.id.mic_icon)
-        micLabel = findViewById(R.id.mic_label)
-        micRing = findViewById(R.id.mic_ring)
-        micStatus = findViewById(R.id.mic_status)
-        level = findViewById(R.id.level)
-        mute = findViewById(R.id.mute)
-        pttHold = findViewById(R.id.ptt_hold)
-        pttSwitch = findViewById(R.id.ptt_switch)
-        speakerToggle = findViewById(R.id.speaker_toggle)
-        speakerStatus = findViewById(R.id.speaker_status)
 
         renderLinkMode()
         linkGroup.addOnButtonCheckedListener { _, id, checked ->
@@ -277,8 +320,10 @@ class MainActivity : AppCompatActivity() {
             loadComputers()
             connect()
             renderMic()
+            renderChip()
         }
         linkToggle.setOnClickListener { onLinkToggle() }
+        linkStop.setOnClickListener { disconnect() }
 
         computerMenu.setOnItemClickListener { _, _, position, _ ->
             selectedComputer = position
@@ -287,6 +332,24 @@ class MainActivity : AppCompatActivity() {
                 syncComputer()
             }
         }
+        openBtSettings.setOnClickListener { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+        scan.setOnClickListener { openScanner() }
+    }
+
+    private fun setUpMicPage() {
+        qualityMenu = findViewById(R.id.quality_menu)
+        micButton = findViewById(R.id.mic_button)
+        micIcon = findViewById(R.id.mic_icon)
+        micLabel = findViewById(R.id.mic_label)
+        micRing = findViewById(R.id.mic_ring)
+        micStatus = findViewById(R.id.mic_status)
+        level = findViewById(R.id.level)
+        mute = findViewById(R.id.mute)
+        pttHold = findViewById(R.id.ptt_hold)
+        pttSwitch = findViewById(R.id.ptt_switch)
+        speakerToggle = findViewById(R.id.speaker_toggle)
+        speakerStatus = findViewById(R.id.speaker_status)
+
 
         val qualityNames = resources.getStringArray(R.array.quality_names)
         qualityMenu.setSimpleItems(qualityNames)
@@ -294,8 +357,6 @@ class MainActivity : AppCompatActivity() {
         qualityMenu.setText(qualityNames[qualityIndex], false)
         qualityMenu.setOnItemClickListener { _, _, position, _ -> prefs.sampleRate = QUALITY_RATES[position] }
 
-        openBtSettings.setOnClickListener { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
-        scan.setOnClickListener { openScanner() }
         micButton.setOnClickListener { onMicToggle() }
         mute.setOnClickListener { MicBus.requestMute(!MicBus.muted) }
 
@@ -624,15 +685,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Açık akışlar ve sürekli bağlantı birlikte kapanır. Yeniden bağlanmak kullanıcıya kalır.
+    // Ana düğme duruma göre bağlar, bağlanamayınca beklemeden yeniden dener, bağlıyken bağlantıyı keser.
     private fun onLinkToggle() {
-        if (isLinked()) {
-            stopStreams()
-            keepSwitch.isChecked = false
-        } else {
-            connect()
+        when {
+            !isLinked() -> connect()
+            linkState() == R.string.chip_failed -> retryNow()
+            else -> disconnect()
         }
         renderChip()
+    }
+
+    // Açık akışlar ve sürekli bağlantı birlikte kapanır. Yeniden bağlanmak kullanıcıya kalır.
+    private fun disconnect() {
+        stopStreams()
+        keepSwitch.isChecked = false
+        renderChip()
+    }
+
+    // Arka plandaki bağlantı bir sonraki denemeyi beklemeden hemen yeniden dener.
+    private fun retryNow() {
+        if (prefs.keepConnected) CompanionService.reconnect(this) else connect()
     }
 
     private fun isLinked() = prefs.keepConnected || MicBus.isWorking || SpeakerBus.isWorking || CameraBus.isWorking
@@ -692,7 +764,7 @@ class MainActivity : AppCompatActivity() {
                 dialog.dismiss()
             }
             .setPositiveButton(R.string.computers_add) { _, _ -> addComputer() }
-            .setNeutralButton(R.string.computers_manage) { _, _ -> nav.selectedItemId = R.id.nav_settings }
+            .setNeutralButton(R.string.computers_manage) { _, _ -> showPage(R.id.page_settings) }
             .show()
     }
 
@@ -1110,39 +1182,112 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Hangi yolun seçili olduğu ve bağlı olup olmadığı mikrofon kapalıyken de görünür.
+    private fun linkState(): Int = when {
+        MicBus.phase == MicPhase.LIVE -> R.string.chip_mic_live
+        CompanionBus.connected || SpeakerBus.isWorking || CameraBus.phase == CameraPhase.LIVE -> R.string.chip_connected
+        !isLinked() || !MicControl.isConfigured(this) -> R.string.chip_disconnected
+        CompanionBus.failed -> R.string.chip_failed
+        else -> R.string.chip_connecting
+    }
+
     private fun renderChip() {
-        val state = when {
-            MicBus.phase == MicPhase.LIVE -> R.string.chip_mic_live
-            CompanionBus.connected || SpeakerBus.isWorking || CameraBus.phase == CameraPhase.LIVE -> R.string.chip_connected
-            !isLinked() || !MicControl.isConfigured(this) -> R.string.chip_disconnected
-            CompanionBus.failed -> R.string.chip_failed
-            else -> R.string.chip_connecting
-        }
+        val state = linkState()
         val path = when (prefs.mode) {
             LinkMode.BLUETOOTH -> R.string.mode_bluetooth
             LinkMode.WIFI -> R.string.mode_wifi
             LinkMode.INTERNET -> R.string.mode_internet
             LinkMode.USB -> R.string.mode_usb
         }
-        val text = getString(R.string.chip_state, getString(state), getString(path))
-        chip.text = text
-        linkState.text = text
-        linkState.setTextColor(
+        chip.text = getString(R.string.chip_state, getString(state), getString(path))
+        renderLinkPage(state, path)
+    }
+
+    // Bağlantı sayfası: ne durumda olduğu, neden bağlanamadığı ve şimdi ne yapılabileceği.
+    private fun renderLinkPage(state: Int, path: Int) {
+        val pairing = prefs.pairing
+        val mode = prefs.mode
+        // Bağlanmak için eksik olan bir şey varsa önce o anlatılır.
+        val missing = when {
+            mode != LinkMode.BLUETOOTH && pairing == null -> R.string.link_help_no_pairing
+            mode == LinkMode.INTERNET && pairing?.remote == null -> R.string.link_help_no_remote
+            mode == LinkMode.BLUETOOTH && !isReady() -> R.string.link_help_no_computer
+            else -> null
+        }
+        val showMissing = missing != null && state == R.string.chip_disconnected
+
+        linkTitle.text = when {
+            showMissing && mode == LinkMode.BLUETOOTH -> getString(R.string.link_title_no_computer)
+            showMissing -> getString(R.string.link_title_no_pairing)
+            state == R.string.chip_connecting -> getString(R.string.link_title_connecting)
+            else -> getString(state)
+        }
+        linkTitle.setTextColor(
             when (state) {
                 R.string.chip_mic_live, R.string.chip_connected ->
-                    MaterialColors.getColor(linkState, com.google.android.material.R.attr.colorPrimary)
+                    MaterialColors.getColor(linkTitle, com.google.android.material.R.attr.colorPrimary)
                 R.string.chip_failed -> getColor(R.color.live)
-                else -> MaterialColors.getColor(linkState, com.google.android.material.R.attr.colorOnSurfaceVariant)
+                else -> MaterialColors.getColor(linkTitle, com.google.android.material.R.attr.colorOnSurface)
+            },
+        )
+        linkBridge.state = when (state) {
+            R.string.chip_mic_live, R.string.chip_connected -> BridgeView.State.CONNECTED
+            R.string.chip_failed -> BridgeView.State.FAILED
+            R.string.chip_connecting -> BridgeView.State.CONNECTING
+            else -> BridgeView.State.IDLE
+        }
+
+        // Bilgisayarın adı, yol ve Wi-Fi'da o an bilinen adres: neye bağlanılmaya çalışıldığı hep görünür.
+        val address = if (mode == LinkMode.WIFI) pairing?.host else null
+        linkDetail.text = listOfNotNull(prefs.activeComputer?.name, getString(path), address).joinToString(" · ")
+
+        linkHelp.setText(
+            when {
+                showMissing -> missing!!
+                state == R.string.chip_mic_live -> R.string.link_help_mic_live
+                state == R.string.chip_connected -> R.string.link_help_connected
+                state == R.string.chip_connecting -> R.string.link_help_connecting
+                state == R.string.chip_failed -> when (mode) {
+                    LinkMode.WIFI -> R.string.link_failed_wifi
+                    LinkMode.BLUETOOTH -> R.string.link_failed_bluetooth
+                    LinkMode.USB -> R.string.link_failed_usb
+                    LinkMode.INTERNET -> R.string.link_failed_internet
+                }
+                else -> R.string.link_help_disconnected
             },
         )
 
-        linkNote.visibility = if (state == R.string.chip_failed) View.VISIBLE else View.GONE
-        linkNote.setText(if (prefs.mode == LinkMode.INTERNET) R.string.link_failed_internet else R.string.link_failed)
-
+        // Bağlanamayınca ana düğme beklemeden yeniden dener; vazgeçmek için altında ayrı düğme durur.
         val linked = isLinked()
-        linkToggle.setText(if (linked) R.string.link_disconnect else R.string.link_connect)
-        linkToggle.setIconResource(if (linked) R.drawable.ic_link_off else R.drawable.ic_link)
+        val failing = linked && state == R.string.chip_failed
+        when {
+            !linked -> {
+                linkToggle.setText(R.string.link_connect)
+                linkToggle.setIconResource(R.drawable.ic_link)
+            }
+            failing -> {
+                linkToggle.setText(R.string.link_retry)
+                linkToggle.setIconResource(R.drawable.ic_refresh)
+            }
+            state == R.string.chip_connecting -> {
+                linkToggle.setText(R.string.link_cancel)
+                linkToggle.setIconResource(R.drawable.ic_link_off)
+            }
+            else -> {
+                linkToggle.setText(R.string.link_disconnect)
+                linkToggle.setIconResource(R.drawable.ic_link_off)
+            }
+        }
         linkToggle.isEnabled = linked || isReady()
+        linkStop.visibility = if (failing) View.VISIBLE else View.GONE
+
+        linkModeHelp.setText(
+            when (mode) {
+                LinkMode.BLUETOOTH -> R.string.link_mode_help_bluetooth
+                LinkMode.WIFI -> R.string.link_mode_help_wifi
+                LinkMode.INTERNET -> R.string.link_mode_help_internet
+                LinkMode.USB -> R.string.link_mode_help_usb
+            },
+        )
     }
 
     private fun renderMic() {
@@ -1318,4 +1463,25 @@ class MainActivity : AppCompatActivity() {
         // Uygulama açık kaldıkça bir bilgisayara bir kez sorulur; ekran yeniden kurulunca tekrar sorulmaz.
         val checkedComputers = mutableSetOf<String>()
     }
+}
+
+// Bildirimlerden uygulamanın ilgili sekmesini açmak için. Her sekmenin kendi eylemi var: Android aynı hedefe giden
+// bekleyen niyetleri eklerine bakmadan birleştirir, eylem farklı olunca her bildirim kendi sekmesini açar.
+object Pages {
+    const val LINK = "link"
+    const val MIC = "mic"
+    const val CAMERA = "camera"
+    const val SHARE = "share"
+    private const val ACTION_PREFIX = "app.kopru.PAGE."
+
+    fun open(context: Context, page: String): PendingIntent = PendingIntent.getActivity(
+        context,
+        0,
+        Intent(context, MainActivity::class.java)
+            .setAction(ACTION_PREFIX + page)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    fun of(intent: Intent?): String? = intent?.action?.takeIf { it.startsWith(ACTION_PREFIX) }?.removePrefix(ACTION_PREFIX)
 }

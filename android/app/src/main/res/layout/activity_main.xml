@@ -38,6 +38,16 @@
             android:paddingBottom="5dp"
             android:textAppearance="?attr/textAppearanceLabelMedium"
             android:textColor="?attr/colorOnSecondaryContainer" />
+
+        <!-- Alt menü en çok beş sekme alır: Ayarlar buradan açılır. -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/open_settings"
+            style="@style/Widget.Material3.Button.IconButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:contentDescription="@string/nav_settings"
+            app:icon="@drawable/ic_settings" />
     </LinearLayout>
 
     <TextView
@@ -70,6 +80,7 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
+        <include layout="@layout/page_link" />
         <include layout="@layout/page_mic" />
         <include layout="@layout/page_camera" />
         <include layout="@layout/page_remote" />

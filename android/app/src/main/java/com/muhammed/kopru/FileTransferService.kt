@@ -64,18 +64,18 @@ class FileTransferService : Service() {
         val path = intent?.getStringExtra(EXTRA_PATH)
 
         executor.execute {
-            val message = try {
+            val outcome = try {
                 when {
-                    cancelled -> getString(R.string.file_cancelled)
+                    cancelled -> Outcome(getString(R.string.file_cancelled))
                     action == ACTION_DOWNLOAD && id != null && name != null && folder != null ->
                         downloadToShared(id, name, size, folder, path ?: name)
                     action == ACTION_DOWNLOAD && id != null && name != null -> download(id, name, size)
-                    else -> uris.joinToString("\n") { upload(it) }
+                    else -> Outcome(uris.joinToString("\n") { upload(it) })
                 }
             } catch (e: IOException) {
-                if (cancelled) getString(R.string.file_cancelled) else e.message ?: getString(R.string.file_failed)
+                Outcome(if (cancelled) getString(R.string.file_cancelled) else e.message ?: getString(R.string.file_failed))
             }
-            notifyResult(message)
+            notifyResult(outcome)
             if (--active == 0) stopSelf()
         }
         return START_NOT_STICKY
@@ -114,20 +114,23 @@ class FileTransferService : Service() {
         }
     }
 
-    private fun download(id: String, name: String, size: Long): String {
-        fetch(id, name, size) { PhoneFiles.create(this, name) }
-        return getString(R.string.file_received, name, folderLabel(this))
+    // Aktarımın sonucu. Telefona dosya geldiyse bildirime dokununca o dosya açılır.
+    private data class Outcome(val text: String, val file: Uri? = null, val name: String? = null)
+
+    private fun download(id: String, name: String, size: Long): Outcome {
+        val file = fetch(id, name, size) { PhoneFiles.create(this, name) }
+        return Outcome(getString(R.string.file_received, name, folderLabel(this)), file, name)
     }
 
     // Bilgisayarın paylaşılan klasöre attığı dosya. Sonuç bilgisayara da bildirilir: oradaki pencere klasörü
     // yeniler ya da hatayı gösterir. İzin kapalıysa bilgisayara hiç bağlanılmaz.
-    private fun downloadToShared(id: String, name: String, size: Long, folder: String, path: String): String {
+    private fun downloadToShared(id: String, name: String, size: Long, folder: String, path: String): Outcome {
         fun report(error: String?) {
             val json = JSONObject().put("folder", folder).put("name", name)
             if (error != null) json.put("error", error)
             CompanionService.send("files-saved", json.toString())
         }
-        try {
+        val file = try {
             if (!SharedFolder.writable(this)) throw IOException(getString(R.string.folder_share_write_off))
             fetch(id, name, size) { SharedFolder.create(this, folder, path) }
         } catch (e: IOException) {
@@ -135,11 +138,12 @@ class FileTransferService : Service() {
             throw e
         }
         report(null)
-        return getString(R.string.folder_share_saved, name, SharedFolder.label(this).orEmpty())
+        return Outcome(getString(R.string.folder_share_saved, name, SharedFolder.label(this).orEmpty()), file, name)
     }
 
-    // Bilgisayardan "get <kimlik>" ile dosyayı alır. Bilgisayar reddederse nedeni hata olarak döner.
-    private fun fetch(id: String, name: String, size: Long, create: () -> PhoneFiles.SavedFile) {
+    // Bilgisayardan "get <kimlik>" ile dosyayı alır ve kaydedilen dosyanın adresini döndürür.
+    // Bilgisayar reddederse nedeni hata olarak döner.
+    private fun fetch(id: String, name: String, size: Long, create: () -> PhoneFiles.SavedFile): Uri? {
         Links.openPaired(Prefs(this), Links.FILE_STREAM).use { link ->
             this.link = link
             link.output.write("get $id\n".toByteArray(Charsets.UTF_8))
@@ -157,6 +161,7 @@ class FileTransferService : Service() {
                 file.discard()
                 throw e
             }
+            return file.uri
         }
     }
 
@@ -273,9 +278,25 @@ class FileTransferService : Service() {
         }
     }
 
-    private fun notifyResult(text: String) {
-        FileBus.report(text)
-        getSystemService(NotificationManager::class.java).notify(RESULT_NOTIFICATION, buildNotification(text, ongoing = false))
+    // Gelen dosyanın bildirimi dosyayı açar; her dosyanın kendi bildirimi kalır. Diğer sonuçlar Paylaş sayfasını açar.
+    private fun notifyResult(outcome: Outcome) {
+        FileBus.report(outcome.text)
+        val view = outcome.file?.let { viewIntent(it, outcome.name.orEmpty()) }
+        val notification = buildNotification(outcome.text, ongoing = false, open = view)
+        val manager = getSystemService(NotificationManager::class.java)
+        if (view != null) manager.notify(outcome.file.toString(), RESULT_NOTIFICATION, notification)
+        else manager.notify(RESULT_NOTIFICATION, notification)
+    }
+
+    // Dosyayı açabilecek bir uygulama yoksa null: bildirim o zaman Paylaş sayfasını açar.
+    private fun viewIntent(file: Uri, name: String): PendingIntent? {
+        val extension = name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
+        val type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "*/*"
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(file, type)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (intent.resolveActivity(packageManager) == null) return null
+        return PendingIntent.getActivity(this, file.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE)
     }
 
     // percent: 0-100 ilerleme çubuğu, -1 boyu bilinmeyen (dönen) çubuk, null çubuksuz.
@@ -284,6 +305,7 @@ class FileTransferService : Service() {
         ongoing: Boolean,
         title: String = getString(R.string.app_name),
         percent: Int? = null,
+        open: PendingIntent? = null,
     ): Notification {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.file_channel), NotificationManager.IMPORTANCE_LOW),
@@ -292,8 +314,14 @@ class FileTransferService : Service() {
             .setSmallIcon(R.drawable.ic_brand)
             .setContentTitle(title)
             .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
             .setOngoing(ongoing)
             .setOnlyAlertOnce(true)
+            .setContentIntent(open ?: Pages.open(this, Pages.SHARE))
+            .setAutoCancel(!ongoing)
+        if (open != null) {
+            builder.addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_brand), getString(R.string.file_open), open).build())
+        }
         if (percent != null) builder.setProgress(100, maxOf(percent, 0), percent < 0)
         if (ongoing) {
             val cancel = PendingIntent.getService(
@@ -343,7 +371,8 @@ class FileTransferService : Service() {
 // Telefona kaydedilen dosyalar: bilgisayardan gelenler ve ekran görüntüleri. Ayarlar'da seçilen klasöre gider.
 object PhoneFiles {
     // Yazılmakta olan dosya. Aktarım yarıda kalırsa silinir, klasörde açılmayan dosya kalmaz.
-    class SavedFile(val output: OutputStream, private val remove: () -> Unit) {
+    // uri: kaydedilen dosya, bildirime dokununca açılır. Eski Android'deki uygulama klasöründe null (başka uygulama okuyamaz).
+    class SavedFile(val output: OutputStream, val uri: Uri? = null, private val remove: () -> Unit) {
         fun discard() {
             try {
                 output.close()
@@ -374,7 +403,7 @@ object PhoneFiles {
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 ?: throw IOException(context.getString(R.string.file_failed))
             val output = resolver.openOutputStream(uri) ?: throw IOException(context.getString(R.string.file_failed))
-            return SavedFile(output) { resolver.delete(uri, null, null) }
+            return SavedFile(output, uri) { resolver.delete(uri, null, null) }
         }
         // Eski Android'de izinsiz yazılabilen yer uygulamanın kendi klasörü.
         val folder = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
@@ -394,7 +423,7 @@ object PhoneFiles {
             null
         } ?: throw IOException(context.getString(R.string.file_folder_failed))
         val output = resolver.openOutputStream(file) ?: throw IOException(context.getString(R.string.file_folder_failed))
-        return SavedFile(output) { DocumentsContract.deleteDocument(resolver, file) }
+        return SavedFile(output, file) { DocumentsContract.deleteDocument(resolver, file) }
     }
 }
 

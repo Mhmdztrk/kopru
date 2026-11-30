@@ -148,7 +148,7 @@ class CompanionService : Service() {
     // Bağlıyken bildirim durum çubuğunda simgesiyle durur, bilgisayarı, yolu ve bağlı kalınan süreyi gösterir.
     // Bağlantı beklenirken en alt sırada sessizce durur. Düğmesi "Bağlı kal"ı kapatır, uygulamadan yeniden açılır.
     private fun stateNotification(connected: Boolean): Notification {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = Pages.open(this, Pages.LINK)
         val stop = PendingIntent.getService(
             this, 8, Intent(this, CompanionService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
         )

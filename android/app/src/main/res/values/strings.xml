@@ -17,8 +17,27 @@
     <string name="chip_state">%1$s · %2$s</string>
     <string name="link_connect">Bağlan</string>
     <string name="link_disconnect">Bağlantıyı kes</string>
-    <string name="link_failed">Yeniden deneniyor. Bilgisayarda Köprü açık mı?</string>
-    <string name="link_failed_internet">Yeniden deneniyor. Bilgisayarda Köprü açık mı, internete açık mı?</string>
+    <string name="link_retry">Tekrar dene</string>
+    <string name="link_cancel">Vazgeç</string>
+    <string name="link_route_title">Bağlantı yolu</string>
+    <string name="link_title_connecting">Bağlanıyor…</string>
+    <string name="link_title_no_pairing">Bilgisayar eklenmedi</string>
+    <string name="link_title_no_computer">Bilgisayar seçilmedi</string>
+    <string name="link_help_connected">Mikrofon, kamera, kumanda ve paylaşım kullanıma hazır.</string>
+    <string name="link_help_mic_live">Ses bilgisayara gidiyor. Mikrofonu Mikrofon sekmesinden kapatabilirsiniz.</string>
+    <string name="link_help_disconnected">Bilgisayara bağlı değilsiniz. Bağlan\'a dokunun; uygulama her açılışta da kendiliğinden bağlanır.</string>
+    <string name="link_help_connecting">Bilgisayar aranıyor. Bu birkaç saniye sürebilir.</string>
+    <string name="link_help_no_pairing">Bilgisayarda Köprü\'yü açın ve aşağıdaki Kodu tara ile ekrandaki kodu okutun. Bu bir kez yapılır.</string>
+    <string name="link_help_no_remote">Bu bilgisayarın internet adresi yok. Bilgisayardaki programda Bağlantı bölümünden adresi girin, sonra telefonla bir kez Wi-Fi\'dan bağlanın.</string>
+    <string name="link_help_no_computer">Aşağıdan bilgisayarı seçin. Listede yoksa önce telefonun Bluetooth ayarlarından bilgisayarla eşleşin.</string>
+    <string name="link_failed_wifi">Bilgisayara ulaşılamadı. Bilgisayarda Köprü açık mı, telefonla aynı Wi-Fi ağında mı? Adresi değiştiyse kendiliğinden bulunur. Arada kendiliğinden yeniden deneniyor, beklemek istemezseniz Tekrar dene\'ye dokunun.</string>
+    <string name="link_failed_bluetooth">Bilgisayara ulaşılamadı. İkisinde de Bluetooth açık mı, bilgisayarda Köprü çalışıyor mu? Arada kendiliğinden yeniden deneniyor, beklemek istemezseniz Tekrar dene\'ye dokunun.</string>
+    <string name="link_failed_usb">Bilgisayara ulaşılamadı. Kablo takılı mı, bilgisayarda Köprü açık mı? Arada kendiliğinden yeniden deneniyor, beklemek istemezseniz Tekrar dene\'ye dokunun.</string>
+    <string name="link_failed_internet">Bilgisayara ulaşılamadı. Bilgisayar açık mı, Köprü internete açık mı, telefonda internet var mı? Arada kendiliğinden yeniden deneniyor, beklemek istemezseniz Tekrar dene\'ye dokunun.</string>
+    <string name="link_mode_help_bluetooth">Kablosuz ağ gerekmez, menzil birkaç metredir. Mikrofon ve kumanda çalışır; kamera, ekran ve dosya için Wi-Fi ya da USB gerekir.</string>
+    <string name="link_mode_help_wifi">Telefon ve bilgisayar aynı Wi-Fi ağında olmalı. En hızlı yol; bilgisayarın adresi değişse de kendiliğinden bulunur.</string>
+    <string name="link_mode_help_internet">Evin dışındayken bilgisayara internet üzerinden bağlanır. Görüntü kalitesi bağlantıya göre düşürülür.</string>
+    <string name="link_mode_help_usb">Telefonu kabloyla bilgisayara takın, telefonda USB hata ayıklama açık olmalı.</string>
 
     <string name="connection">Bağlantı</string>
     <string name="mode_bluetooth">Bluetooth</string>
@@ -50,10 +69,10 @@
     <string name="status_needs_permission">Mikrofon ve Bluetooth izni gerekiyor. Başlat\'a dokunup izin verin.</string>
     <string name="status_bluetooth_off">Telefonun Bluetooth\'u kapalı.</string>
     <string name="status_no_computer">Eşleşmiş bilgisayar yok. Telefonu Bluetooth ayarlarından bilgisayarla eşleştirin.</string>
-    <string name="status_no_pairing">Önce bilgisayardaki Wi-Fi kodunu taratın.</string>
-    <string name="status_pick_computer">Bu bilgisayarı Bluetooth listesinden seçin.</string>
+    <string name="status_no_pairing">Önce Bağlantı sekmesinden bilgisayardaki kodu taratın.</string>
+    <string name="status_pick_computer">Bağlantı sekmesinde bilgisayarı Bluetooth listesinden seçin.</string>
     <string name="status_no_remote">Bu bilgisayarın internet adresi yok. Bilgisayardaki programda Bağlantı bölümünden adresi girin, sonra telefonla bir kez Wi-Fi\'dan bağlanın.</string>
-    <string name="status_needs_network">Bu özellik Bluetooth\'ta çalışmaz. Mikrofon sekmesindeki Bağlantı bölümünden Wi-Fi, İnternet ya da USB\'yi seçin.</string>
+    <string name="status_needs_network">Bu özellik Bluetooth\'ta çalışmaz. Bağlantı sekmesinden Wi-Fi, İnternet ya da USB\'yi seçin.</string>
     <string name="pairing_none">Eşleşme yok</string>
     <string name="pairing_usb">Kabloyla bağlı bilgisayar</string>
     <string name="pairing_no_remote">İnternet adresi yok</string>
@@ -196,9 +215,9 @@
     <string name="folder_share_stop">Paylaşmayı kapat</string>
     <string name="folder_share_write">Bilgisayar bu klasöre dosya atabilsin</string>
     <string name="folder_share_write_note">Bilgisayardaki \"Telefonun dosyaları\" penceresine sürüklenen dosyalar, orada açık olan klasöre kaydedilir.</string>
-    <string name="folder_share_write_off">Telefonda bu klasöre dosya atma izni kapalı. Telefonda Köprü\'nün Ayarlar sekmesinden \"Bilgisayar bu klasöre dosya atabilsin\"i açın.</string>
+    <string name="folder_share_write_off">Telefonda bu klasöre dosya atma izni kapalı. Telefonda Köprü\'de sağ üstteki Ayarlar\'dan \"Bilgisayar bu klasöre dosya atabilsin\"i açın.</string>
     <string name="folder_share_saved">%1$s telefona kaydedildi: %2$s</string>
-    <string name="folder_share_off">Telefonda paylaşılan klasör yok. Köprü\'nün Ayarlar sekmesinden bir klasör seçin.</string>
+    <string name="folder_share_off">Telefonda paylaşılan klasör yok. Köprü\'de sağ üstteki Ayarlar\'dan bir klasör seçin.</string>
     <!-- Hassas izinlerden önce gösterilen açıklama (Google Play kuralı: ne alındığı, nereye gittiği ve onay). -->
     <string name="disclosure_accept">Kabul ediyorum</string>
     <string name="disclosure_decline">Vazgeç</string>
@@ -253,8 +272,8 @@
     <string name="data_wipe">Bilgisayardaki kopyaları sil</string>
     <string name="data_wiped">Bilgisayardaki arama, SMS ve rehber bilgileri silindi.</string>
     <string name="data_denied">Android izin vermedi, seçenek kapalı kaldı.</string>
-    <string name="data_sms_off">Telefonda SMS paylaşımı kapalı. Köprü\'nün Ayarlar sekmesinden açın.</string>
-    <string name="data_contacts_off">Telefonda rehber paylaşımı kapalı. Köprü\'nün Ayarlar sekmesinden açın.</string>
+    <string name="data_sms_off">Telefonda SMS paylaşımı kapalı. Köprü\'de sağ üstteki Ayarlar\'dan açın.</string>
+    <string name="data_contacts_off">Telefonda rehber paylaşımı kapalı. Köprü\'de sağ üstteki Ayarlar\'dan açın.</string>
     <string name="data_sms_empty">Numara ya da mesaj boş.</string>
     <string name="data_failed">Telefondaki bilgi okunamadı.</string>
     <string name="share_text_failed">Bilgisayara ulaşılamadı. Köprü bilgisayarda açık mı?</string>
@@ -354,6 +373,7 @@
     <string name="file_failed">Dosya aktarılamadı.</string>
     <string name="file_cancelled">Dosya aktarımı iptal edildi.</string>
     <string name="file_sent">%1$s bilgisayara gönderildi.</string>
+    <string name="file_open">Dosyayı aç</string>
     <string name="file_received">%1$s kaydedildi: %2$s</string>
     <string name="file_folder_failed">Seçilen klasöre yazılamadı. Ayarlar\'dan klasörü yeniden seçin.</string>
 

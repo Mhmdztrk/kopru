@@ -89,7 +89,7 @@ object SharedFolder {
             val file = DocumentsContract.createDocument(resolver, parent, "application/octet-stream", parts.last())
                 ?: throw IOException(failed)
             val output = resolver.openOutputStream(file) ?: throw IOException(failed)
-            return PhoneFiles.SavedFile(output) { DocumentsContract.deleteDocument(resolver, file) }
+            return PhoneFiles.SavedFile(output, file) { DocumentsContract.deleteDocument(resolver, file) }
         } catch (_: FileNotFoundException) {
             throw IOException(failed)
         } catch (_: RuntimeException) {

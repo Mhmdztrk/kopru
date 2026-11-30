@@ -246,6 +246,14 @@ class Prefs(context: Context) {
         it.copy(pairing = it.pairing?.copy(remote = host))
     }
 
+    // Wi-Fi adresi değişen bilgisayar ağda bulundu (bkz. LanFinder). Seçili olmasa da parmak izi tutan kayıt güncellenir.
+    fun learnAddress(fingerprint: String, host: String, port: Int) = synchronized(LOCK) {
+        save(load().map {
+            val pairing = it.pairing
+            if (pairing?.fingerprint == fingerprint) it.copy(pairing = pairing.copy(host = host, port = port)) else it
+        })
+    }
+
     fun learnFeatures(lights: Boolean) = updateActive { it.copy(lights = lights) }
 
     var sampleRate: Int
