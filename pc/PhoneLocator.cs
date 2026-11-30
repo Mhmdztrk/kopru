@@ -3,16 +3,19 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 
-// Eşleşmiş telefonun bu bilgisayarı ev ağında bulması. Bilgisayarın adresi (DHCP) değişince telefon eski adrese
-// bağlanamaz; o zaman ağa "parmak izi şu olan Köprü nerede?" diye sorar, bu bilgisayar kendi parmak iziyse cevap verir.
-// Telefon yeni adresi cevabın geldiği yerden öğrenir. Parmak izini bilmeyen soranlara cevap verilmez: bilgisayar ağda
-// kendini tanıtmaz. Cevaba güvenmek de gerekmez: telefon bağlanırken sertifikayı yine parmak iziyle doğrular.
-// Bilgisayarlar arası aramadan (PeerDiscovery) ayrıdır ve hep açıktır; o ayar kapalıyken de telefon bilgisayarı bulur.
+// Telefonun bu bilgisayarı ev ağında bulması. İki soru var:
+// - "KOPRU-BUL 1 <parmak izi>": eşleşmiş telefon, bilgisayarın adresi (DHCP) değişince sorar. Bu bilgisayarın parmak
+//   iziyse hep cevap verilir; parmak izini bilmeyene cevap verilmez.
+// - "KOPRU-BUL 1 *": telefon ağdaki bilgisayarları arıyor (kod okutmadan eşleşmek için). Sadece "ağda görünür ol"
+//   açıkken cevap verilir. Görünmek bağlanmaya yetmez: istek bu bilgisayarda onaylanmalı (bkz. PhonePairing).
+// Telefon adresi cevabın geldiği yerden öğrenir; cevaba körü körüne güvenmez, bağlanırken sertifikayı parmak iziyle doğrular.
+// Bilgisayarlar arası aramadan (PeerDiscovery) ayrıdır.
 sealed class PhoneLocator : IDisposable
 {
     // Android'deki LanFinder ile aynı olmalı.
     public const int UdpPort = 8769;
     const string Query = "KOPRU-BUL 1 ";
+    const string Anyone = "*";
     const string Answer = "KOPRU-BURADA 1 ";
     const int MaxPacket = 256;
 
@@ -24,10 +27,10 @@ sealed class PhoneLocator : IDisposable
     readonly byte[] _answer;
     readonly string _fingerprint;
 
-    public PhoneLocator(string fingerprint, int port)
+    public PhoneLocator(string fingerprint, string name, int port)
     {
         _fingerprint = fingerprint;
-        _answer = Encoding.UTF8.GetBytes(Answer + JsonSerializer.Serialize(new { fp = fingerprint, port }));
+        _answer = Encoding.UTF8.GetBytes(Answer + JsonSerializer.Serialize(new { fp = fingerprint, port, name }));
         try
         {
             var socket = new UdpClient(AddressFamily.InterNetwork);
@@ -37,13 +40,16 @@ sealed class PhoneLocator : IDisposable
         }
         catch (SocketException e)
         {
-            Error = $"{UdpPort} portu kullanımda, telefon adres değişince bilgisayarı bulamaz: {e.Message}";
+            Error = $"{UdpPort} portu kullanımda, telefon bu bilgisayarı ağda bulamaz: {e.Message}";
             return;
         }
         _ = ListenAsync(_socket, _stop.Token);
     }
 
     public string? Error { get; }
+
+    // Ağdaki telefonların aramasında görünmek. Ayarlardan açılıp kapanır.
+    public volatile bool Visible;
 
     async Task ListenAsync(UdpClient socket, CancellationToken cancel)
     {
@@ -52,7 +58,7 @@ sealed class PhoneLocator : IDisposable
             while (true)
             {
                 var result = await socket.ReceiveAsync(cancel);
-                if (!IsQueryForMe(result.Buffer))
+                if (!ShouldAnswer(result.Buffer))
                     continue;
                 try
                 {
@@ -70,13 +76,15 @@ sealed class PhoneLocator : IDisposable
         }
     }
 
-    bool IsQueryForMe(byte[] packet)
+    bool ShouldAnswer(byte[] packet)
     {
         if (packet.Length > MaxPacket)
             return false;
         var text = Encoding.UTF8.GetString(packet);
-        return text.StartsWith(Query, StringComparison.Ordinal)
-            && text.AsSpan(Query.Length).Trim().SequenceEqual(_fingerprint);
+        if (!text.StartsWith(Query, StringComparison.Ordinal))
+            return false;
+        var asked = text.AsSpan(Query.Length).Trim();
+        return asked.SequenceEqual(_fingerprint) || Visible && asked.SequenceEqual(Anyone);
     }
 
     public void Dispose()

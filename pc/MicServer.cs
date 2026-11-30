@@ -77,7 +77,8 @@ sealed class MicServer
             OfferFile = Files.Offer,
         };
         // Telefon, bilgisayarın adresi değişince onu ağda bununla bulur (bkz. Android'deki LanFinder).
-        _locator = new PhoneLocator(fingerprint, port);
+        _locator = new PhoneLocator(fingerprint, Environment.MachineName, port);
+        PhonePairing = new PhonePairing(fingerprint, () => _locator.Visible, () => PairingLink);
         Discovery = new PeerDiscovery(Peers.OwnFingerprint, Peers.OwnName, port);
         // Eşleşmiş bilgisayarın adresi değiştiyse aramada görülen yeni adresi kaydedilir; yeniden eklemek gerekmez.
         Discovery.Changed += () => Peers.UpdateAddresses(Discovery.Found);
@@ -90,7 +91,17 @@ sealed class MicServer
         _idleCheck = new Timer(_ => Sink.StopIfIdle(), null, 1000, 1000);
         _bluetooth = new BluetoothServer(Sink, voice, control, Companion, micBluetooth);
         _link = new LinkServer(
-            host, port + 1, _certificate, _tokenBytes, Sink, voice, Camera, control, Companion, Files, Peers, permissions);
+            host, port + 1, _certificate, _tokenBytes, Sink, voice, Camera, control, Companion, Files, Peers, PhonePairing,
+            permissions);
+    }
+
+    public PhonePairing PhonePairing { get; }
+
+    // Ağdaki telefonların aramasında bu bilgisayar görünsün mü (kod okutmadan eşleşmek için).
+    public bool PhoneVisible
+    {
+        get => _locator.Visible;
+        set => _locator.Visible = value;
     }
 
     public Permissions Permissions { get; }

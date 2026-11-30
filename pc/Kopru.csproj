@@ -6,7 +6,7 @@
     <RootNamespace>Kopru</RootNamespace>
     <Product>Köprü</Product>
     <!-- Yeni exe açılınca kurulu olanı günceller; kullanıcıya bu sürüm gösterilir. Telefon sürümüyle aynı tutulur. -->
-    <Version>4.29.0</Version>
+    <Version>4.30.0</Version>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <Nullable>enable</Nullable>

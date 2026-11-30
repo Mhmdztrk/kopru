@@ -52,6 +52,10 @@ object Links {
     val CONTROL_SERVICE: UUID = UUID.fromString("7c1d9e42-3a6f-4b8d-8e15-9f2a6c0d4b31")
     val SPEAKER_SERVICE: UUID = UUID.fromString("a2e6f0b7-58c4-4d19-b3a7-6e1f8c2d9047")
     val COMPANION_SERVICE: UUID = UUID.fromString("c4a1d7e2-96b3-4f0a-8d52-1e7b3f6a0c58")
+    private const val PHONE_PAIR_STREAM = "TPHN"
+    // Bilgisayardaki kullanıcının onaylaması beklenir (bilgisayar 3 dakika bekler).
+    private const val PAIR_TIMEOUT_MS = 3 * 60_000
+    private const val MAX_REPLY = 4096
     private const val LOOPBACK = "127.0.0.1"
     private const val CONNECT_TIMEOUT_MS = 5000
     private const val HANDSHAKE_TIMEOUT_MS = 8000
@@ -154,6 +158,56 @@ object Links {
         link.output.write(hello(kind, version, pairing.token))
         link.output.flush()
         return link
+    }
+
+    // Kod okutmadan eşleşme: ağda bulunan bilgisayardan onay ister (bilgisayardaki PhonePairing.cs ile aynı olmalı).
+    // Bağlantı aramada görülen parmak iziyle doğrulanır; code, bilgisayarda görünmesi gereken sayıdır (bkz. pairCode).
+    // Bilgisayar kabul edince kodla verilen eşleşmenin aynısını yollar. Reddedilirse nedeni hata olarak gelir.
+    // opened: bağlantı kurulunca çağrılır; kapatılırsa istek iptal olur, bilgisayardaki soru da kapanır.
+    fun requestPairing(found: LanFinder.Found, phoneName: String, nonce: String, opened: (Connection) -> Unit): Pairing {
+        val pairing = Pairing(found.host, found.port, "", found.fingerprint)
+        val link = openDirect(pairing, found.host, found.port, PAIR_TIMEOUT_MS)
+        opened(link)
+        link.use {
+            val name = Base64.encodeToString(phoneName.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+            it.output.write(hello(PHONE_PAIR_STREAM, 0, null))
+            it.output.write("req $name $nonce\n".toByteArray(Charsets.UTF_8))
+            it.output.flush()
+            val reply = readLine(it.input) ?: throw IOException("Bilgisayar yanıt vermedi.")
+            val text = { encoded: String ->
+                String(Base64.decode(encoded, Base64.DEFAULT), Charsets.UTF_8)
+            }
+            when {
+                reply.startsWith("ok ") -> {
+                    val received = Pairing.parse(text(reply.substring(3)))
+                        ?: throw IOException("Bilgisayarın yanıtı okunamadı.")
+                    if (received.fingerprint != found.fingerprint) throw IOException("Bilgisayarın kimliği tutmadı.")
+                    // Bilgisayarın kendi bildirdiği adres başka bir ağ kartınınki olabilir: ulaşılan adres kalır.
+                    return received.copy(host = found.host, port = found.port, name = received.name ?: found.name)
+                }
+                reply.startsWith("err ") -> throw IOException(text(reply.substring(4)))
+                else -> throw IOException("Bilgisayar yanıt vermedi.")
+            }
+        }
+    }
+
+    // İki ekranda da görünen altı haneli sayı. Bilgisayardaki ComputerPeers.VerificationCode ile aynı hesap.
+    fun pairCode(fingerprint: String, nonce: String): String {
+        val pair = if (fingerprint < nonce) fingerprint + nonce else nonce + fingerprint
+        val hash = MessageDigest.getInstance("SHA-256").digest(pair.toByteArray(Charsets.US_ASCII))
+        val number = ByteBuffer.wrap(hash, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int.toUInt() % 1_000_000u
+        return String.format(java.util.Locale.ROOT, "%03d %03d", (number / 1000u).toInt(), (number % 1000u).toInt())
+    }
+
+    private fun readLine(input: InputStream): String? {
+        val bytes = java.io.ByteArrayOutputStream()
+        while (true) {
+            val value = input.read()
+            if (value < 0) return null
+            if (value == '\n'.code) return bytes.toString(Charsets.UTF_8.name())
+            if (bytes.size() > MAX_REPLY) return null
+            bytes.write(value)
+        }
     }
 
     fun hello(kind: String, sampleRate: Int, token: String?): ByteArray {

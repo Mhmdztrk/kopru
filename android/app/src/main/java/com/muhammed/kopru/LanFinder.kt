@@ -9,61 +9,77 @@ import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 
-// Eşleşmiş bilgisayarı ev ağında bulur. Bilgisayarın adresi (DHCP) değişince kayıtlı adrese bağlanılamaz: ağa bilgisayarın
-// parmak iziyle sorulur, sadece o bilgisayar cevap verir ve yeni adresi cevabın geldiği yerdir. Cevaba körü körüne
-// güvenilmez: bağlantı kurulurken sertifika yine parmak iziyle doğrulanır. Bilgisayardaki PhoneLocator.cs ile aynı olmalı.
+// Ev ağındaki Köprü'leri bulur. Bilgisayardaki PhoneLocator.cs ile aynı olmalı.
+// - find: eşleşmiş bilgisayarın adresi (DHCP) değişince parmak iziyle sorar; sadece o bilgisayar cevap verir.
+// - discover: kod okutmadan eşleşmek için ağdaki bilgisayarları arar; sadece "ağda görünür ol" açık olanlar cevap verir.
+// Cevaba körü körüne güvenilmez: bağlantı kurulurken sertifika yine parmak iziyle doğrulanır.
 object LanFinder {
     private const val PORT = 8769
     private const val QUERY = "KOPRU-BUL 1 "
+    private const val ANYONE = "*"
     private const val ANSWER = "KOPRU-BURADA 1 "
     private const val MAX_PACKET = 256
     private const val TRIES = 3
     private const val WAIT_MS = 600
 
-    data class Found(val host: String, val port: Int)
+    data class Found(val host: String, val port: Int, val fingerprint: String, val name: String)
 
-    fun find(fingerprint: String): Found? = try {
-        DatagramSocket().use { socket ->
-            socket.broadcast = true
-            socket.soTimeout = WAIT_MS
-            val query = (QUERY + fingerprint).toByteArray(Charsets.UTF_8)
-            val targets = broadcastAddresses()
-            repeat(TRIES) {
-                for (target in targets) {
-                    try {
-                        socket.send(DatagramPacket(query, query.size, target, PORT))
-                    } catch (_: IOException) {
-                        // O ağ o an kapalı; diğerleri denenir.
+    fun find(fingerprint: String): Found? = ask(fingerprint, stopAtFirst = true).firstOrNull()
+
+    // Aynı bilgisayar birden fazla ağ kartından cevap verebilir: ilk gelen adres kalır.
+    fun discover(): List<Found> = ask(ANYONE, stopAtFirst = false).distinctBy { it.fingerprint }
+
+    private fun ask(target: String, stopAtFirst: Boolean): List<Found> {
+        val found = mutableListOf<Found>()
+        try {
+            DatagramSocket().use { socket ->
+                socket.broadcast = true
+                socket.soTimeout = WAIT_MS
+                val query = (QUERY + target).toByteArray(Charsets.UTF_8)
+                val targets = broadcastAddresses()
+                repeat(TRIES) {
+                    for (address in targets) {
+                        try {
+                            socket.send(DatagramPacket(query, query.size, address, PORT))
+                        } catch (_: IOException) {
+                            // O ağ o an kapalı; diğerleri denenir.
+                        }
                     }
+                    receive(socket, target, found)
+                    if (stopAtFirst && found.isNotEmpty()) return found
                 }
-                receive(socket, fingerprint)?.let { return@use it }
             }
-            null
+        } catch (_: IOException) {
+            // Ağ yok; bulunanlar döner.
         }
-    } catch (_: IOException) {
-        null
+        return found
     }
 
-    private fun receive(socket: DatagramSocket, fingerprint: String): Found? {
+    // Bekleme süresi dolana kadar gelen cevapları toplar.
+    private fun receive(socket: DatagramSocket, target: String, found: MutableList<Found>) {
         val buffer = ByteArray(MAX_PACKET)
         while (true) {
             val packet = DatagramPacket(buffer, buffer.size)
             try {
                 socket.receive(packet)
             } catch (_: SocketTimeoutException) {
-                return null
+                return
             }
             val text = String(packet.data, 0, packet.length, Charsets.UTF_8)
             if (!text.startsWith(ANSWER)) continue
-            val port = try {
-                val json = JSONObject(text.substring(ANSWER.length))
-                if (json.getString("fp") != fingerprint) continue
-                json.getInt("port")
+            val json = try {
+                JSONObject(text.substring(ANSWER.length))
             } catch (_: JSONException) {
                 continue
             }
+            val fingerprint = json.optString("fp")
+            val port = json.optInt("port")
             val host = packet.address?.hostAddress ?: continue
-            if (port in 1..65534) return Found(host, port)
+            if (fingerprint.isEmpty() || port !in 1..65534) continue
+            if (target != ANYONE && fingerprint != target) continue
+            val name = json.optString("name").trim().take(MAX_NAME).ifEmpty { host }
+            found += Found(host, port, fingerprint, name)
+            if (target != ANYONE) return
         }
     }
 
@@ -81,4 +97,6 @@ object LanFinder {
         }
         return addresses
     }
+
+    private const val MAX_NAME = 80
 }

@@ -75,6 +75,12 @@ static class Program
             server.RemoteHost = saved.RemoteHost;
             server.RemoteAccess = saved.RemoteAccess;
             server.ComputerNotifications.ReadWindows = !dryRun;
+            // Pencere yok, onay sorulamaz: ağda görünür olunmaz. Denemede (--accept-phone) istekler kendiliğinden kabul edilir.
+            if (dryRun && args.Contains("--accept-phone"))
+            {
+                server.PhoneVisible = true;
+                server.PhonePairing.Asked = (_, _) => Task.FromResult(true);
+            }
             if (dryRun)
                 UseTestPairing(server, args.Contains("--pair-found"), Option("--share"));
             return RunHeadless(server);

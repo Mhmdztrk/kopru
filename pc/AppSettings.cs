@@ -80,6 +80,10 @@ sealed class AppSettings
     // Ağdaki diğer Köprü'ler bu bilgisayarı görüp bağlantı isteği gönderebilsin.
     public bool PeerDiscovery { get; set; }
 
+    // Aynı Wi-Fi'daki telefonlar bu bilgisayarı aramada görüp kod okutmadan bağlanma isteği gönderebilsin. Görünmek
+    // bağlanmaya yetmez, her istek bu bilgisayarda onaylanır; kullanıcı istediği için açık başlar.
+    public bool PhoneVisible { get; set; } = true;
+
     // Eski sürümün fare geçişi ayarı (parmak izi → "left", "right", "top", "bottom"). Açılışta düzene çevrilir.
     public Dictionary<string, string> PeerSides { get; set; } = [];
 

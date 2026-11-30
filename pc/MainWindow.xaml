@@ -880,6 +880,15 @@
                                     </StackPanel>
                                 </Grid>
 
+                                <CheckBox x:Name="PhoneVisibleBox"
+                                          Content="Telefonlar bu bilgisayarı ağda bulabilsin"
+                                          Margin="0,14,0,0"
+                                          Checked="OnPhoneVisibleChanged"
+                                          Unchecked="OnPhoneVisibleChanged" />
+                                <TextBlock Style="{StaticResource Note}"
+                                           Margin="0,6,0,0"
+                                           Text="Açıkken aynı Wi-Fi'daki telefonlar Köprü'nün Bağlantı sekmesinde &quot;Ağda ara&quot; ile bu bilgisayarı görür; kod okutmak gerekmez. Bağlanmak isteyen her telefon için burada onay sorulur ve iki ekranda aynı sayı görünür. Kapalıyken sadece daha önce eşleşmiş telefonlar bulabilir." />
+
                                 <Border x:Name="FirewallWarning" Style="{StaticResource Warning}">
                                     <StackPanel>
                                         <TextBlock TextWrapping="Wrap"

@@ -32,6 +32,9 @@ static class LinkProtocol
     // Ağda bulunan bilgisayardan eşleşme isteği. Anahtarsız gelir: isteyen henüz anahtarı bilmiyor.
     public const string PairRequestStream = "TPRQ";
 
+    // Ağda bulunan telefondan eşleşme isteği (bkz. PhonePairing). O da anahtarsız gelir.
+    public const string PhonePairStream = "TPHN";
+
     const byte AudioFrame = 1;
     const byte MuteFrame = 2;
 
@@ -111,7 +114,8 @@ static class LinkProtocol
 sealed class LinkServer(
     IPAddress host, int port, X509Certificate2 certificate, byte[] token,
     AudioSink sink, VoiceSettings voice, CameraFeed camera, PcControl control,
-    CompanionHub companion, FileBridge files, ComputerPeers peers, Permissions permissions) : IDisposable
+    CompanionHub companion, FileBridge files, ComputerPeers peers, PhonePairing phonePairing,
+    Permissions permissions) : IDisposable
 {
     static readonly TimeSpan HandshakeLimit = TimeSpan.FromSeconds(10);
 
@@ -194,6 +198,12 @@ sealed class LinkServer(
         {
             if (link != AudioLink.Internet)
                 await peers.RunPairRequestAsync(stream, _stop.Token);
+            return;
+        }
+        if (hello.Kind == LinkProtocol.PhonePairStream)
+        {
+            if (link != AudioLink.Internet)
+                await phonePairing.RunAsync(stream, _stop.Token);
             return;
         }
 

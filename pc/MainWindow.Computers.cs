@@ -565,6 +565,34 @@ sealed partial class MainWindow
             return answer.Task;
         }).Task.Unwrap();
 
+    // Ağda bulunan telefon kod okutmadan eşleşmek istiyor (bkz. PhonePairing).
+    Task<bool> AskPhonePairAsync(PhonePairRequest request, CancellationToken dismissed) =>
+        Dispatcher.InvokeAsync(() =>
+        {
+            var answer = new TaskCompletionSource<bool>();
+            var window = PairWindow(
+                "Telefon bağlanmak istiyor",
+                $"{request.Name} bu bilgisayara bağlanmak istiyor.",
+                request.Code,
+                "Telefonda da aynı sayı görünmeli. İsteği siz göndermediyseniz ya da sayı farklıysa reddedin: kabul edilen telefon, Köprü'de izin verdiğiniz her şeyi yapabilir.",
+                out var status, out var reject, out var accept);
+            status.Text = "";
+            reject.Content = "Reddet";
+            accept.Content = "İzin ver";
+            reject.Click += (_, _) => window.Close();
+            accept.Click += (_, _) =>
+            {
+                answer.TrySetResult(true);
+                window.Close();
+            };
+            window.Closed += (_, _) => answer.TrySetResult(false);
+            dismissed.Register(() => Dispatcher.BeginInvoke(window.Close));
+            window.Show();
+            window.Activate();
+            _tray.ShowHint("Telefon bağlanmak istiyor", $"{request.Name} bağlanmak istiyor.");
+            return answer.Task;
+        }).Task.Unwrap();
+
     async void OnRequestPeer(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: FoundComputer target } || _pairing)

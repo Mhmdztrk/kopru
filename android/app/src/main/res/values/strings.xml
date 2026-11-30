@@ -18,6 +18,17 @@
     <string name="link_connect">Bağlan</string>
     <string name="link_disconnect">Bağlantıyı kes</string>
     <string name="link_retry">Tekrar dene</string>
+    <string name="lan_title">Ağdaki bilgisayarlar</string>
+    <string name="lan_note">Aynı Wi-Fi\'daki, ağda görünür Köprü\'ler. Bağlanmak için dokunun; bilgisayarda onay sorulur, kod okutmak gerekmez.</string>
+    <string name="lan_search">Ağda ara</string>
+    <string name="lan_searching">Aranıyor…</string>
+    <string name="lan_none">Bilgisayar bulunamadı. Bilgisayarda Köprü açık mı, \"Telefonlar bu bilgisayarı ağda bulabilsin\" işaretli mi, telefon aynı Wi-Fi\'da mı?</string>
+    <string name="lan_tap_to_connect">Bağlanmak için dokunun</string>
+    <string name="lan_paired">Eşleşmiş</string>
+    <string name="lan_pair_title">%1$s</string>
+    <string name="lan_pair_message">Bilgisayarda onay penceresi açıldı. Orada da bu sayı görünüyorsa İzin ver\'e basın:\n\n%1$s</string>
+    <string name="lan_pair_done">%1$s eklendi, Wi-Fi ile bağlanılıyor.</string>
+    <string name="lan_pair_failed">Eşleşilemedi: %1$s</string>
     <string name="link_cancel">Vazgeç</string>
     <string name="link_route_title">Bağlantı yolu</string>
     <string name="link_title_connecting">Bağlanıyor…</string>

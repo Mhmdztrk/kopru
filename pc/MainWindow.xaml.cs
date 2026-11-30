@@ -73,6 +73,9 @@ sealed partial class MainWindow : Window
         GainValue.Text = FormatGain(GainSlider.Value);
         NoiseBox.IsChecked = settings.NoiseSuppression;
         UsbBox.IsChecked = settings.UsbBridge;
+        PhoneVisibleBox.IsChecked = settings.PhoneVisible;
+        server.PhoneVisible = settings.PhoneVisible;
+        server.PhonePairing.Asked = AskPhonePairAsync;
         StartupEntry.RefreshPath();
         StartupBox.IsChecked = StartupEntry.IsEnabled;
         if (Elevation.IsElevated)
@@ -463,6 +466,15 @@ sealed partial class MainWindow : Window
             return;
         _settings.UsbBridge = UsbBox.IsChecked == true;
         _server.Usb.SetEnabled(_settings.UsbBridge);
+        _settings.Save();
+    }
+
+    void OnPhoneVisibleChanged(object sender, RoutedEventArgs e)
+    {
+        if (_refreshing)
+            return;
+        _settings.PhoneVisible = PhoneVisibleBox.IsChecked == true;
+        _server.PhoneVisible = _settings.PhoneVisible;
         _settings.Save();
     }
 

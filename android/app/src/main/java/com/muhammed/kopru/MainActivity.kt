@@ -334,6 +334,33 @@ class MainActivity : AppCompatActivity() {
         }
         openBtSettings.setOnClickListener { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
         scan.setOnClickListener { openScanner() }
+
+        val lan = LanSection(this, prefs, onPaired = ::useLanPairing, onUseKnown = ::useLanComputer)
+        // Henüz Wi-Fi eşleşmesi yoksa ağ hemen aranır: bilgisayar görünürse kod okutmadan eklenebilir.
+        if (prefs.computers.none { it.pairing != null }) lan.search()
+    }
+
+    // Ağda bulunan bilgisayar onayladı: kod okutulmuş gibi eklenir, seçilir ve Wi-Fi ile bağlanılır.
+    private fun useLanPairing(pairing: Pairing) {
+        prefs.addPairing(pairing)
+        useWifiNow()
+    }
+
+    // Eşleşmiş bilgisayar ağda bulundu: o seçilir, adresi güncellenir, Wi-Fi ile bağlanılır.
+    private fun useLanComputer(computer: Computer, found: LanFinder.Found) {
+        prefs.select(computer.id)
+        prefs.learnAddress(found.fingerprint, found.host, found.port)
+        useWifiNow()
+    }
+
+    private fun useWifiNow() {
+        if (prefs.mode != LinkMode.WIFI) {
+            prefs.mode = LinkMode.WIFI
+            stopStreams()
+        }
+        syncComputer()
+        connect()
+        renderChip()
     }
 
     private fun setUpMicPage() {
