@@ -11,9 +11,15 @@
     <string name="share_stop">Paylaşımı durdur</string>
     <string name="share_note">Netflix gibi korumalı yayınlar telefonda ve bilgisayarda siyah görünür. Kumanda yine çalışır.</string>
 
-    <string name="pair_title">Eşleşme kodu</string>
+    <string name="pair_title">Eşleşme</string>
+    <string name="pair_easy">Telefonda ya da bilgisayarda Köprü\'nün Televizyon bölümünde Köprü TV ile eşleş\'e dokunun. Burada bir onay çıkar, İzin ver\'e basmanız yeter.</string>
     <string name="pair_code">%1$s %2$s</string>
-    <string name="pair_hint">Telefonda ya da bilgisayarda Köprü\'yü açın, Televizyon bölümünde bu kodu girin.</string>
+    <string name="request_title">Bağlantı isteği</string>
+    <string name="request_text">%1$s bu televizyonun ekranını görmek istiyor.</string>
+    <string name="request_hint">Telefonda ya da bilgisayarda da aynı sayı görünmeli. İsteği siz göndermediyseniz reddedin.</string>
+    <string name="request_accept">İzin ver</string>
+    <string name="request_reject">Reddet</string>
+    <string name="pair_hint">Kod isterse (eski Köprü sürümleri) bu kodu girin.</string>
     <string name="address">Bu televizyonun ağ adresi: %1$s</string>
     <string name="address_unknown">Bu televizyon ağa bağlı değil.</string>
 

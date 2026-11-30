@@ -1,8 +1,11 @@
 package com.muhammed.kopru
 
 import android.annotation.SuppressLint
+import android.util.Base64
 import java.io.DataInputStream
+import java.io.EOFException
 import java.io.IOException
+import java.security.SecureRandom
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.cert.CertificateException
@@ -31,11 +34,62 @@ object TvApp {
     private const val STATUS_OK = 1
     private const val STATUS_WRONG = 2
     private const val STATUS_LOCKED = 3
+    private const val STATUS_REJECTED = 4
+    private const val STATUS_BUSY = 5
+    private const val APPROVE_KIND = "TAPR"
+    private const val NONCE_BYTES = 16
+
+    // Televizyondaki kullanıcının onaylaması beklenir (Köprü TV 2 dakika bekler).
+    private const val APPROVE_READ_TIMEOUT_MS = 150_000
 
     sealed class PairResult {
         class Paired(val token: String, val fingerprint: String) : PairResult()
         object WrongCode : PairResult()
         object Locked : PairResult()
+        object Rejected : PairResult()
+        object Busy : PairResult()
+
+        // Televizyondaki Köprü TV onayla eşleşmeyi bilmiyor (1.0): kodla eşleşmek gerekir.
+        object Outdated : PairResult()
+    }
+
+    // Kod yazmadan eşleşme: Köprü TV ekranında "İzin ver / Reddet" çıkar. Bağlantı kurulunca onCode, iki ekranda da
+    // görünmesi gereken sayıyla ve isteği iptal etmek için kapatılabilecek bağlantıyla çağrılır. Sayı Köprü TV'nin
+    // sertifikasından ve bu isteğin rastgele değerinden hesaplanır: araya giren başka bir cihaz aynı sayıyı üretemez.
+    fun requestApproval(host: String, deviceName: String, onCode: (String, java.io.Closeable) -> Unit): PairResult {
+        val nonce = ByteArray(NONCE_BYTES).also { SecureRandom().nextBytes(it) }
+            .let { Base64.encodeToString(it, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP) }
+        val seen = RecordingTrust()
+        val socket = connect(host, seen)
+        socket.use { open ->
+            val certificate = seen.certificate ?: throw IOException("Sertifika görülmedi")
+            val fingerprint = fingerprintOf(certificate)
+            onCode(Links.pairCode(fingerprint, nonce), open)
+            open.soTimeout = APPROVE_READ_TIMEOUT_MS
+            val name = deviceName.toByteArray(Charsets.UTF_8).let { if (it.size > NAME_LIMIT) it.copyOf(NAME_LIMIT) else it }
+            val output = open.outputStream
+            output.write(Links.hello(APPROVE_KIND, PAIR_VERSION, nonce))
+            output.write(name.size)
+            output.write(name)
+            output.flush()
+            val input = DataInputStream(open.inputStream)
+            val status = try {
+                input.readUnsignedByte()
+            } catch (_: EOFException) {
+                // Eski Köprü TV tanımadığı isteği cevapsız kapatır.
+                return PairResult.Outdated
+            }
+            return when (status) {
+                STATUS_OK -> {
+                    val token = ByteArray(input.readUnsignedByte())
+                    input.readFully(token)
+                    PairResult.Paired(token.toString(Charsets.US_ASCII), fingerprint)
+                }
+                STATUS_REJECTED -> PairResult.Rejected
+                STATUS_BUSY -> PairResult.Busy
+                else -> throw IOException("Köprü TV beklenmeyen bir yanıt verdi")
+            }
+        }
     }
 
     fun pair(host: String, code: String, deviceName: String): PairResult {

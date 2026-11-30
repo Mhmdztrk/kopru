@@ -39,10 +39,16 @@ object Pairings {
             }
             return Result.Wrong
         }
+        renew()
+        return Result.Paired(issue(context, name))
+    }
+
+    // Yeni cihaz için anahtar üretip saklar: kod doğru girildiğinde ya da istek ekranda onaylandığında.
+    fun issue(context: Context, name: String): String {
         val token = ByteArray(TOKEN_LENGTH / 2).also(random::nextBytes).joinToString("") { "%02x".format(it) }
         prefs(context).edit().putString(token, "${System.currentTimeMillis()}\t${name.take(NAME_LIMIT)}").apply()
-        renew()
-        return Result.Paired(token)
+        TvState.changed()
+        return token
     }
 
     fun isKnown(context: Context, token: String): Boolean = token.length == TOKEN_LENGTH && prefs(context).contains(token)

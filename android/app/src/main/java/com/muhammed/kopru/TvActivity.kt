@@ -99,7 +99,7 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
         findViewById<View>(R.id.tv_manual).setOnClickListener { askAddress() }
         findViewById<View>(R.id.tv_change).setOnClickListener { showPicker() }
         pairButton.setOnClickListener { startPairing() }
-        appPair.setOnClickListener { askAppCode(null) }
+        appPair.setOnClickListener { requestAppApproval() }
         screenToggle.setOnClickListener {
             screenVisible = !screenVisible
             renderScreen()
@@ -617,20 +617,74 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
             }
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
-                when (result) {
-                    null -> Toast.makeText(this, R.string.tv_app_pair_failed, Toast.LENGTH_LONG).show()
-                    TvApp.PairResult.WrongCode -> askAppCode(getString(R.string.tv_app_pair_wrong))
-                    TvApp.PairResult.Locked -> askAppCode(getString(R.string.tv_app_pair_locked))
-                    is TvApp.PairResult.Paired -> {
-                        val saved = prefs.saveTv(current.copy(appToken = result.token, appFingerprint = result.fingerprint))
-                        Toast.makeText(this, R.string.tv_app_paired, Toast.LENGTH_SHORT).show()
-                        if (tv?.id == saved.id) {
-                            tv = saved
-                            stopFeed()
-                            screenVisible = true
-                            renderScreen()
+                showPairResult(current, result)
+            }
+        }
+    }
+
+    // Kod yazmadan eşleşme: Köprü TV televizyonda açılır, ekranında "İzin ver / Reddet" çıkar; burada aynı sayı görünür.
+    // Televizyondaki Köprü TV eskiyse (onayı bilmiyorsa) kod sorulur.
+    private fun requestAppApproval() {
+        val current = tv ?: return
+        // Onay Köprü TV'nin ekranında çıkar: kumanda bağlıysa Köprü TV televizyonda kendiliğinden açılır.
+        val opened = remote?.launch(TvApp.LINK_PAIR) == true
+        var link: java.io.Closeable? = null
+        var cancelled = false
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.tv_app_approve_title)
+            .setMessage(R.string.tv_app_approve_connecting)
+            .setNegativeButton(R.string.link_cancel, null)
+            .create()
+        dialog.setOnDismissListener {
+            cancelled = true
+            // Bağlantı kapanınca Köprü TV'deki onay da kapanır.
+            link?.let { open -> thread(name = "koprutv-iptal") { runCatching { open.close() } } }
+        }
+        dialog.show()
+
+        thread(name = "koprutv-onay") {
+            val result = try {
+                TvApp.requestApproval(current.host, deviceName()) { code, open ->
+                    link = open
+                    runOnUiThread {
+                        if (!isFinishing) {
+                            val message = getString(R.string.tv_app_approve_message, code)
+                            dialog.setMessage(if (opened) message else message + "\n\n" + getString(R.string.tv_app_approve_open))
                         }
                     }
+                }
+            } catch (_: IOException) {
+                null
+            }
+            runOnUiThread {
+                if (isFinishing || cancelled) return@runOnUiThread
+                dialog.setOnDismissListener(null)
+                dialog.dismiss()
+                showPairResult(current, result)
+            }
+        }
+    }
+
+    private fun deviceName(): String =
+        android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME)
+            ?.takeIf { it.isNotBlank() } ?: Build.MODEL
+
+    private fun showPairResult(current: Tv, result: TvApp.PairResult?) {
+        when (result) {
+            null -> Toast.makeText(this, R.string.tv_app_pair_failed, Toast.LENGTH_LONG).show()
+            TvApp.PairResult.WrongCode -> askAppCode(getString(R.string.tv_app_pair_wrong))
+            TvApp.PairResult.Locked -> askAppCode(getString(R.string.tv_app_pair_locked))
+            TvApp.PairResult.Outdated -> askAppCode(null)
+            TvApp.PairResult.Rejected -> Toast.makeText(this, R.string.tv_app_rejected, Toast.LENGTH_LONG).show()
+            TvApp.PairResult.Busy -> Toast.makeText(this, R.string.tv_app_busy, Toast.LENGTH_LONG).show()
+            is TvApp.PairResult.Paired -> {
+                val saved = prefs.saveTv(current.copy(appToken = result.token, appFingerprint = result.fingerprint))
+                Toast.makeText(this, R.string.tv_app_paired, Toast.LENGTH_SHORT).show()
+                if (tv?.id == saved.id) {
+                    tv = saved
+                    stopFeed()
+                    screenVisible = true
+                    renderScreen()
                 }
             }
         }

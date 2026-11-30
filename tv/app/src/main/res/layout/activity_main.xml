@@ -103,25 +103,87 @@
         android:orientation="vertical"
         android:padding="24dp">
 
-        <TextView
-            style="@style/CardTitle"
-            android:text="@string/pair_title" />
-
-        <TextView
-            android:id="@+id/pair_code"
-            android:layout_width="wrap_content"
+        <!-- Telefon ya da bilgisayar bağlanmak istiyor: kumandayla İzin ver'e basmak yeter. -->
+        <LinearLayout
+            android:id="@+id/request_panel"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:fontFamily="monospace"
-            android:letterSpacing="0.08"
-            android:textColor="@color/brand_primary"
-            android:textSize="56sp"
-            android:textStyle="bold" />
+            android:orientation="vertical"
+            android:visibility="gone">
 
-        <TextView
-            style="@style/Body"
-            android:layout_marginTop="12dp"
-            android:text="@string/pair_hint" />
+            <TextView
+                style="@style/CardTitle"
+                android:text="@string/request_title" />
+
+            <TextView
+                android:id="@+id/request_text"
+                style="@style/Body"
+                android:layout_marginTop="8dp" />
+
+            <TextView
+                android:id="@+id/request_code"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:fontFamily="monospace"
+                android:letterSpacing="0.08"
+                android:textColor="@color/brand_primary"
+                android:textSize="48sp"
+                android:textStyle="bold" />
+
+            <TextView
+                style="@style/Body"
+                android:layout_marginTop="8dp"
+                android:text="@string/request_hint"
+                android:textColor="@color/on_surface_variant"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/request_accept"
+                style="@style/TvButton"
+                android:layout_marginTop="16dp"
+                android:text="@string/request_accept" />
+
+            <Button
+                android:id="@+id/request_reject"
+                style="@style/TvButton"
+                android:layout_marginTop="8dp"
+                android:text="@string/request_reject" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/pair_panel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                style="@style/CardTitle"
+                android:text="@string/pair_title" />
+
+            <TextView
+                style="@style/Body"
+                android:layout_marginTop="8dp"
+                android:text="@string/pair_easy" />
+
+            <TextView
+                android:id="@+id/pair_code"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:fontFamily="monospace"
+                android:letterSpacing="0.08"
+                android:textColor="@color/brand_primary"
+                android:textSize="48sp"
+                android:textStyle="bold" />
+
+            <TextView
+                style="@style/Body"
+                android:layout_marginTop="8dp"
+                android:text="@string/pair_hint"
+                android:textColor="@color/on_surface_variant"
+                android:textSize="14sp" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/address"

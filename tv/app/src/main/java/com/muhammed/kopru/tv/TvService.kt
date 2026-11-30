@@ -3,6 +3,7 @@ package com.muhammed.kopru.tv
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -14,6 +15,7 @@ import java.io.DataInputStream
 import java.io.IOException
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
@@ -27,6 +29,7 @@ class TvService : Service() {
     private val connections = AtomicInteger()
     @Volatile private var server: ServerSocket? = null
     @Volatile private var stopping = false
+    @Volatile private var identityFingerprint: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -91,6 +94,9 @@ class TvService : Service() {
             .setContentTitle(getString(R.string.app_name))
             .setContentText(getString(if (sharing) R.string.notification_sharing else R.string.notification_waiting))
             .setOngoing(true)
+            .setContentIntent(
+                PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE),
+            )
             .build()
         when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
@@ -112,6 +118,7 @@ class TvService : Service() {
             TvState.setServerFailed(true)
             return
         }
+        identityFingerprint = identity.fingerprint
         while (!stopping) {
             try {
                 identity.serverSocket(PORT).use { listening ->
@@ -156,6 +163,7 @@ class TvService : Service() {
                 val token = ByteArray(input.readUnsignedByte()).also { input.readFully(it) }.toString(Charsets.US_ASCII)
                 when (kind) {
                     PAIR -> pair(socket, input, token)
+                    APPROVE -> approve(socket, input, token)
                     SCREEN -> if (number >= SCREEN_VERSION && Pairings.isKnown(this, token)) {
                         socket.soTimeout = 0
                         ScreenSession(this, socket, input, capture, token).run()
@@ -185,9 +193,55 @@ class TvService : Service() {
         output.flush()
     }
 
+    // Kod yazmadan eşleşme: selamdaki anahtar alanında isteyenin rastgele değeri gelir, ardından adı. Televizyonda
+    // adı ve iki ekranda da görünen sayı gösterilir; İzin ver'e basılırsa TPAR'daki gibi 1 + anahtar döner,
+    // reddedilir ya da süre dolarsa 4, başka bir istek bekliyorsa 5.
+    private fun approve(socket: Socket, input: DataInputStream, nonce: String) {
+        val name = ByteArray(input.readUnsignedByte()).also { input.readFully(it) }
+            .toString(Charsets.UTF_8).trim().ifEmpty { "Cihaz" }
+        val valid = nonce.length in 16..64 &&
+            nonce.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' }
+        if (!valid) return
+        val fingerprint = identityFingerprint ?: return
+        val output = socket.getOutputStream()
+        val request = TvState.Request(name, Identity.pairCode(fingerprint, nonce))
+        if (!TvState.ask(request)) {
+            output.write(STATUS_BUSY)
+            output.flush()
+            return
+        }
+        try {
+            // İsteyen vazgeçip bağlantıyı kapatırsa onay ekrandan hemen kalkar.
+            socket.soTimeout = GONE_CHECK_MS
+            val deadline = System.currentTimeMillis() + APPROVE_TIMEOUT_MS
+            while (!request.waitAnswer(GONE_CHECK_MS.toLong())) {
+                if (System.currentTimeMillis() > deadline) break
+                try {
+                    if (input.read() < 0) return
+                } catch (_: SocketTimeoutException) {
+                    // Hâlâ bekliyor.
+                }
+            }
+            if (request.accepted) {
+                val token = Pairings.issue(this, name).toByteArray(Charsets.US_ASCII)
+                output.write(byteArrayOf(1, token.size.toByte()) + token)
+            } else {
+                output.write(STATUS_REJECTED)
+            }
+            output.flush()
+        } finally {
+            TvState.finish(request)
+        }
+    }
+
     companion object {
         const val PORT = 8775
         private const val PAIR = "TPAR"
+        private const val APPROVE = "TAPR"
+        private const val STATUS_REJECTED = 4
+        private const val STATUS_BUSY = 5
+        private const val APPROVE_TIMEOUT_MS = 2 * 60_000L
+        private const val GONE_CHECK_MS = 300
         private const val SCREEN = "TSCR"
         private const val SCREEN_VERSION = 3
         private const val CHANNEL = "kopru-tv"

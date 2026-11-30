@@ -23,6 +23,12 @@ class MainActivity : Activity() {
     private lateinit var address: TextView
     private lateinit var serverError: TextView
     private lateinit var devices: LinearLayout
+    private lateinit var requestPanel: View
+    private lateinit var requestText: TextView
+    private lateinit var requestCode: TextView
+    private lateinit var requestAccept: Button
+    private lateinit var pairPanel: View
+    private var shownRequest: TvState.Request? = null
     private val refresh = Runnable { render() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,6 +40,13 @@ class MainActivity : Activity() {
         address = findViewById(R.id.address)
         serverError = findViewById(R.id.server_error)
         devices = findViewById(R.id.devices)
+        requestPanel = findViewById(R.id.request_panel)
+        requestText = findViewById(R.id.request_text)
+        requestCode = findViewById(R.id.request_code)
+        requestAccept = findViewById(R.id.request_accept)
+        pairPanel = findViewById(R.id.pair_panel)
+        requestAccept.setOnClickListener { TvState.request?.answer(true) }
+        findViewById<Button>(R.id.request_reject).setOnClickListener { TvState.request?.answer(false) }
         shareButton.setOnClickListener {
             if (TvState.sharing) {
                 TvService.stopCapture(this)
@@ -68,7 +81,23 @@ class MainActivity : Activity() {
         pairCode.text = getString(R.string.pair_code, code.substring(0, 3), code.substring(3))
         address.text = localAddress()?.let { getString(R.string.address, it) } ?: getString(R.string.address_unknown)
         serverError.visibility = if (TvState.serverFailed) View.VISIBLE else View.GONE
+        renderRequest()
         renderDevices()
+    }
+
+    // Bağlantı isteği gelince onay paneli kodun yerine görünür ve İzin ver seçili olur: kumandada Tamam'a basmak yeter.
+    private fun renderRequest() {
+        val request = TvState.request
+        requestPanel.visibility = if (request != null) View.VISIBLE else View.GONE
+        pairPanel.visibility = if (request != null) View.GONE else View.VISIBLE
+        if (request != null) {
+            requestText.text = getString(R.string.request_text, request.name)
+            requestCode.text = request.code
+        }
+        if (request !== shownRequest) {
+            shownRequest = request
+            if (request != null) requestAccept.requestFocus() else shareButton.requestFocus()
+        }
     }
 
     private fun renderDevices() {

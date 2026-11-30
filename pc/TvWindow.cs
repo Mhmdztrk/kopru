@@ -52,6 +52,8 @@ sealed class TvWindow : Window
     readonly TextBox _tvCode = new() { MaxLength = 6, Width = 120, FontSize = 18, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
     readonly Button _tvPairButton;
     readonly Button _tvShowCodeButton;
+    readonly Button _tvApproveButton;
+    CancellationTokenSource? _approving;
     readonly TextBlock _tvPairResult = PeerLook.Note();
 
     readonly TextBlock _remoteState = new() { FontWeight = FontWeights.SemiBold, FontSize = 15, TextWrapping = TextWrapping.Wrap };
@@ -80,8 +82,11 @@ sealed class TvWindow : Window
         // Ekran ve üstünde durum yazısı ya da Köprü TV eşleşmesi.
         RenderOptions.SetBitmapScalingMode(_screen, BitmapScalingMode.HighQuality);
         _tvPairPanel.SetResourceReference(Border.BackgroundProperty, "ApplicationBackgroundBrush");
-        _tvPairButton = PeerLook.Button("Eşleş", (_, _) => PairTv(), primary: true);
+        _tvPairButton = PeerLook.Button("Kodla eşleş", (_, _) => PairTv());
         _tvShowCodeButton = PeerLook.Button("Köprü TV'yi televizyonda aç", (_, _) => ShowTvCode());
+        _tvApproveButton = PeerLook.Button("Köprü TV ile eşleş", (_, _) => ApproveTv(), primary: true);
+        _tvApproveButton.HorizontalAlignment = HorizontalAlignment.Left;
+        _tvApproveButton.Margin = new Thickness(0, 0, 0, 8);
         _tvCode.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter)
@@ -93,15 +98,19 @@ sealed class TvWindow : Window
         {
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 12),
-            Text = "Televizyona Köprü TV uygulamasını kurun ve bir kez eşleşin. Köprü TV açılınca ekranında 6 haneli bir kod görünür; o kodu buraya yazın.",
+            Text = "Televizyona Köprü TV uygulamasını kurun ve bir kez eşleşin. \"Köprü TV ile eşleş\"e basınca televizyonda onay çıkar; orada da aynı sayı görünüyorsa kumandayla İzin ver'e basın.",
         });
+        tvPair.Children.Add(_tvApproveButton);
+        tvPair.Children.Add(_tvPairResult);
+        tvPair.Children.Add(PeerLook.Note("Eski Köprü TV sürümü onay yerine kod ister: Köprü TV'yi açıp ekrandaki 6 haneli kodu aşağıya yazın."));
+        _tvShowCodeButton.Margin = new Thickness(0, 8, 0, 0);
+        _tvShowCodeButton.HorizontalAlignment = HorizontalAlignment.Left;
         tvPair.Children.Add(_tvShowCodeButton);
         var tvCodeRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
         AutomationProperties.SetName(_tvCode, "Köprü TV eşleşme kodu");
         tvCodeRow.Children.Add(_tvCode);
         tvCodeRow.Children.Add(_tvPairButton);
         tvPair.Children.Add(tvCodeRow);
-        tvPair.Children.Add(_tvPairResult);
         _tvPairPanel.Child = tvPair;
 
         var stage = new Grid { Background = new SolidColorBrush(Color.FromRgb(0x10, 0x10, 0x10)), ClipToBounds = true };
@@ -374,6 +383,56 @@ sealed class TvWindow : Window
         _tvPairResult.Text = await _remote.LaunchAsync(KopruTv.PairLink)
             ? "Köprü TV televizyonda açılıyor; kod ekranında görünecek."
             : "Kumanda bağlı değil. Köprü TV'yi televizyonda kendiniz açın.";
+    }
+
+    // Kod yazmadan eşleşme: Köprü TV televizyonda açılır, ekranında onay çıkar. Basılıyken düğme Vazgeç olur.
+    async void ApproveTv()
+    {
+        if (_approving != null)
+        {
+            _approving.Cancel();
+            return;
+        }
+        using var approving = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
+        _approving = approving;
+        _tvApproveButton.Content = "Vazgeç";
+        _tvPairResult.Text = "Köprü TV'ye bağlanılıyor…";
+        try
+        {
+            // Onay Köprü TV'nin ekranında çıkar: kumanda bağlıysa Köprü TV televizyonda kendiliğinden açılır.
+            var opened = await _remote.LaunchAsync(KopruTv.PairLink);
+            var hint = opened ? "" : " Görmüyorsanız Köprü TV'yi televizyonda açın.";
+            var (paired, error, outdated) = await KopruTv.RequestApprovalAsync(
+                _entry.Host,
+                code => Dispatcher.BeginInvoke(() => _tvPairResult.Text =
+                    $"Televizyonda onay çıktı. Orada da {code} görünüyorsa kumandayla İzin ver'e basın.{hint}"),
+                approving.Token);
+            if (outdated)
+            {
+                _tvPairResult.Text = "Televizyondaki Köprü TV eski, onayı bilmiyor. Köprü TV'yi açıp ekrandaki 6 haneli kodu aşağıya yazın ya da Köprü TV'yi güncelleyin.";
+                return;
+            }
+            if (paired == null)
+            {
+                _tvPairResult.Text = error ?? "";
+                return;
+            }
+            _entry = _entry with { Token = paired.Token, Fingerprint = paired.Fingerprint };
+            _save(_entry);
+            _tvPairResult.Text = "";
+            _tvPairPanel.Visibility = Visibility.Collapsed;
+            StartScreen();
+        }
+        catch (OperationCanceledException)
+        {
+            if (!_closing.IsCancellationRequested)
+                _tvPairResult.Text = "İptal edildi.";
+        }
+        finally
+        {
+            _approving = null;
+            _tvApproveButton.Content = "Köprü TV ile eşleş";
+        }
     }
 
     async void PairTv()

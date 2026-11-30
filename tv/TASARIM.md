@@ -92,6 +92,15 @@ TV answers one byte: `1` = OK followed by u8 length + token (32 lowercase hex ch
 `3` = too many wrong tries (TV made a new code). Then the TV closes. The client saves token + the fingerprint of the
 certificate seen on this connection (trust on first use).
 
+**Pairing by approval — kind `TAPR` (Köprü TV 1.1, phone 4.31, PC 4.31):** int32 = 1, token field = the client's
+random nonce (16–64 chars, `A-Za-z0-9-_`), then u8 name length + UTF-8 name as in `TPAR`. Köprü TV shows
+"<name> bu televizyonun ekranını görmek istiyor", a 6-digit number and İzin ver / Reddet (İzin ver focused) on its main
+screen, in place of the code. Number = same formula as the PC's `ComputerPeers.VerificationCode(tvFingerprint, nonce)`;
+the client computes it from the certificate it sees, so a device in the middle cannot show the same number.
+Answer: `1` + u8 length + token (accepted), `4` (rejected or 2 minutes passed), `5` (another request is waiting).
+If the client closes the connection the request disappears from the TV screen. Köprü TV 1.0 closes without a reply:
+clients then fall back to `TPAR` (ask for the code). Clients send `koprutv://pair` first so the main screen is open.
+
 **Screen — kind `TSCR`:** int32 = 3 (stream version), token = the saved token. Bad or unknown token → TV closes the
 socket without a reply (client says "Eşleşme geçersiz, Köprü TV ile yeniden eşleşin").
 Good token → TV writes `KSC3`, then KSC3 messages `[type u8][len i32 LE][payload]`, exactly as the PC's

@@ -2,6 +2,7 @@ using System.IO;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
@@ -21,6 +22,9 @@ static class KopruTv
     const byte PairOk = 1;
     const byte PairWrongCode = 2;
     const byte PairLocked = 3;
+    const byte PairRejected = 4;
+    const byte PairBusy = 5;
+    const string ApproveKind = "TAPR";
     static readonly TimeSpan ConnectLimit = TimeSpan.FromSeconds(5);
 
     public sealed record Paired(string Token, string Fingerprint);
@@ -75,6 +79,63 @@ static class KopruTv
             if (cancel.IsCancellationRequested)
                 throw;
             return (null, "Köprü TV ile bağlantı koptu. Yeniden deneyin.");
+        }
+    }
+
+    // Kod yazmadan eşleşme: Köprü TV ekranında "İzin ver / Reddet" çıkar. Bağlantı kurulunca showCode, iki ekranda
+    // görünmesi gereken sayıyla çağrılır (televizyonun sertifikasından ve bu isteğin rastgele değerinden hesaplanır).
+    // Outdated: televizyondaki Köprü TV bunu bilmiyor (1.0), kodla eşleşilmeli.
+    public static async Task<(Paired? Result, string? Error, bool Outdated)> RequestApprovalAsync(
+        string host, Action<string> showCode, CancellationToken cancel)
+    {
+        string? fingerprint = null;
+        var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        try
+        {
+            await using var stream = await ConnectAsync(host, certificate =>
+            {
+                fingerprint = Pairing.Fingerprint(certificate);
+                return true;
+            }, cancel);
+            if (fingerprint == null)
+                return (null, "Köprü TV'nin kimliği okunamadı. Yeniden deneyin.", false);
+            showCode(ComputerPeers.VerificationCode(fingerprint, nonce));
+
+            await stream.WriteAsync(Hello(ApproveKind, PairVersion, nonce), cancel);
+            var name = Encoding.UTF8.GetBytes(Environment.MachineName);
+            if (name.Length > 64)
+                name = name[..64];
+            await stream.WriteAsync(new[] { (byte)name.Length }.Concat(name).ToArray(), cancel);
+            await stream.FlushAsync(cancel);
+
+            var status = new byte[1];
+            if (await stream.ReadAsync(status, cancel) == 0)
+                return (null, null, true);
+            switch (status[0])
+            {
+                case PairOk:
+                    var length = new byte[1];
+                    await stream.ReadExactlyAsync(length, cancel);
+                    var token = new byte[length[0]];
+                    await stream.ReadExactlyAsync(token, cancel);
+                    return (new Paired(Encoding.ASCII.GetString(token), fingerprint), null, false);
+                case PairRejected:
+                    return (null, "İstek televizyonda reddedildi ya da süre doldu.", false);
+                case PairBusy:
+                    return (null, "Köprü TV başka bir isteği bekliyor. Biraz sonra yeniden deneyin.", false);
+                default:
+                    return (null, "Köprü TV beklenmeyen bir yanıt verdi. Uygulamayı güncelleyip yeniden deneyin.", false);
+            }
+        }
+        catch (Exception e) when (e is SocketException || (e is OperationCanceledException && !cancel.IsCancellationRequested))
+        {
+            return (null, "Köprü TV'ye ulaşılamadı. Televizyonda Köprü TV kurulu ve açık mı?", false);
+        }
+        catch (Exception e) when (LinkProtocol.IsDisconnect(e) || e is AuthenticationException)
+        {
+            if (cancel.IsCancellationRequested)
+                throw;
+            return (null, "Köprü TV ile bağlantı koptu. Yeniden deneyin.", false);
         }
     }
 

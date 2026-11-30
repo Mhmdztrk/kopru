@@ -441,6 +441,12 @@
     <string name="tv_app_pair_locked">Çok fazla yanlış deneme oldu. Köprü TV yeni bir sayı gösterdi, onu yazın.</string>
     <string name="tv_app_pair_failed">Köprü TV\'ye ulaşılamadı. Televizyonda kurulu ve açık mı?</string>
     <string name="tv_app_paired">Köprü TV ile eşleşildi</string>
+    <string name="tv_app_approve_title">Televizyonda onaylayın</string>
+    <string name="tv_app_approve_message">Televizyonda Köprü TV\'nin ekranında onay çıktı. Orada da bu sayı görünüyorsa kumandayla İzin ver\'e basın:\n\n%1$s</string>
+    <string name="tv_app_approve_open">Onayı görmüyorsanız Köprü TV\'yi televizyonda açın.</string>
+    <string name="tv_app_approve_connecting">Köprü TV\'ye bağlanılıyor…</string>
+    <string name="tv_app_rejected">İstek televizyonda reddedildi ya da süre doldu.</string>
+    <string name="tv_app_busy">Köprü TV başka bir isteği bekliyor. Biraz sonra yeniden deneyin.</string>
 
     <string name="tv_screen_connecting">TV ekranına bağlanılıyor…</string>
     <string name="tv_screen_waiting">TV\'de ekran paylaşımı izni bekleniyor…</string>
