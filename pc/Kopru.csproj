@@ -5,8 +5,12 @@
     <AssemblyName>Kopru</AssemblyName>
     <RootNamespace>Kopru</RootNamespace>
     <Product>Köprü</Product>
+    <!-- Dosya açıklaması: Windows'un güvenlik duvarı izin penceresinde ve Görev Yöneticisi'nde bu ad görünür.
+         Açıklaması boş, imzasız exe'ler güvenlik yazılımlarına daha şüpheli görünür. -->
+    <AssemblyTitle>Köprü</AssemblyTitle>
+    <Description>Telefonu bilgisayara mikrofon, kamera, kumanda ve dosya köprüsü olarak bağlar.</Description>
     <!-- Yeni exe açılınca kurulu olanı günceller; kullanıcıya bu sürüm gösterilir. Telefon sürümüyle aynı tutulur. -->
-    <Version>4.31.0</Version>
+    <Version>4.32.0</Version>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <Nullable>enable</Nullable>
@@ -36,5 +40,18 @@
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
     <Resource Include="app.ico" />
   </ItemGroup>
+
+  <!-- Kod imzalama (sertifika gelince). Sertifika Windows sertifika deposuna kurulur, parmak izi verilir:
+         dotnet publish -c Release -o ../dist/pc -p:SigningCertThumbprint=<SHA1 parmak izi>
+       Parmak izi verilmezse bu adım hiç çalışmaz. signtool Windows SDK ile gelir; PATH'te değilse
+       -p:SignToolPath="C:\Program Files (x86)\Windows Kits\10\bin\<sürüm>\x64\signtool.exe" verilir. -->
+  <PropertyGroup>
+    <SignToolPath Condition="'$(SignToolPath)' == ''">signtool</SignToolPath>
+    <SigningTimestampUrl Condition="'$(SigningTimestampUrl)' == ''">http://timestamp.digicert.com</SigningTimestampUrl>
+  </PropertyGroup>
+  <Target Name="SignPublishedExe" AfterTargets="Publish" Condition="'$(SigningCertThumbprint)' != ''">
+    <Exec Command="&quot;$(SignToolPath)&quot; sign /sha1 $(SigningCertThumbprint) /fd SHA256 /tr $(SigningTimestampUrl) /td SHA256 /d &quot;Köprü&quot; &quot;$(PublishDir)$(AssemblyName).exe&quot;" />
+    <Exec Command="&quot;$(SignToolPath)&quot; verify /pa &quot;$(PublishDir)$(AssemblyName).exe&quot;" />
+  </Target>
 
 </Project>

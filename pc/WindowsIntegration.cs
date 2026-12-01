@@ -373,52 +373,49 @@ static class StartupEntry
     }
 }
 
-// Telefonun Wi-Fi ile bağlanabilmesi için gelen bağlantı izni.
+enum FirewallState { Allowed, Blocked, NoRule, Unknown }
+
+// Telefonun Wi-Fi ile bağlanabilmesi için gelen bağlantı izni. Program güvenlik duvarına kural EKLEMEZ: imzasız bir
+// exe'nin kendi kendine kural eklemesi Defender'ın davranış modelinde "savunmayı atlatma" sayılıyor ve exe karantinaya
+// alınıyordu. İzni Windows verir: Köprü bağlantı beklemeye başlayınca Windows kendi "Erişime izin ver" penceresini
+// açar. Burada kurallar sadece okunur; engel ya da eksik izin varsa kullanıcıya Windows'un ayar sayfası gösterilir.
 static class FirewallRule
 {
-    const string RuleName = "Köprü";
     const int DirectionIn = 1;
+    const int ActionBlock = 0;
     const int ActionAllow = 1;
 
-    public static bool IsAllowed()
+    // Şu anki ağ türü (Özel/Ortak) için bu exe'ye ait etkin kurallara bakar. Engel kuralı izinden önce gelir.
+    public static FirewallState Check()
     {
-        var policyType = Type.GetTypeFromProgID("HNetCfg.FwPolicy2");
-        if (policyType == null)
-            return false;
-
-        dynamic policy = Activator.CreateInstance(policyType)!;
-        foreach (dynamic rule in policy.Rules)
-        {
-            if (rule.Direction == DirectionIn && rule.Action == ActionAllow && rule.Enabled &&
-                string.Equals((string?)rule.ApplicationName, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-        return false;
-    }
-
-    // Yönetici izni gerektiği için Windows onay sorar. Kullanıcı reddederse false döner.
-    public static async Task<bool> AddAsync()
-    {
-        var start = new ProcessStartInfo("netsh")
-        {
-            Arguments = $"advfirewall firewall add rule name=\"{RuleName}\" dir=in action=allow " +
-                        $"program=\"{Environment.ProcessPath}\" enable=yes profile=any",
-            UseShellExecute = true,
-            Verb = "runas",
-            WindowStyle = ProcessWindowStyle.Hidden,
-        };
-
         try
         {
-            using var process = Process.Start(start);
-            if (process == null)
-                return false;
-            await process.WaitForExitAsync();
-            return process.ExitCode == 0;
+            var policyType = Type.GetTypeFromProgID("HNetCfg.FwPolicy2");
+            if (policyType == null)
+                return FirewallState.Unknown;
+
+            dynamic policy = Activator.CreateInstance(policyType)!;
+            int current = policy.CurrentProfileTypes;
+            bool allowed = false, blocked = false;
+            foreach (dynamic rule in policy.Rules)
+            {
+                if (rule.Direction != DirectionIn || !rule.Enabled || ((int)rule.Profiles & current) == 0 ||
+                    !string.Equals((string?)rule.ApplicationName, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (rule.Action == ActionBlock)
+                    blocked = true;
+                else if (rule.Action == ActionAllow)
+                    allowed = true;
+            }
+            return blocked ? FirewallState.Blocked : allowed ? FirewallState.Allowed : FirewallState.NoRule;
         }
-        catch (Win32Exception)
+        catch (Exception e) when (e is COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
         {
-            return false;
+            return FirewallState.Unknown;
         }
     }
+
+    // Windows'un "Uygulamaların güvenlik duvarından geçmesine izin ver" sayfası. Değişikliği kullanıcı kendisi yapar.
+    public static void OpenSettings() =>
+        Process.Start(new ProcessStartInfo("control.exe", "/name Microsoft.WindowsFirewall /page pageConfigureApps"))?.Dispose();
 }

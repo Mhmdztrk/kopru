@@ -891,10 +891,13 @@
 
                                 <Border x:Name="FirewallWarning" Style="{StaticResource Warning}">
                                     <StackPanel>
-                                        <TextBlock TextWrapping="Wrap"
-                                                   Margin="0,0,0,10"
-                                                   Text="Güvenlik duvarı telefonun bağlanmasını engelliyor olabilir. İzin vermek için Windows onay soracak." />
-                                        <Button x:Name="FirewallButton" HorizontalAlignment="Left" Content="Bağlantıya izin ver" Click="OnAllowFirewall" />
+                                        <TextBlock x:Name="FirewallText"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,0,0,10" />
+                                        <WrapPanel>
+                                            <Button HorizontalAlignment="Left" Content="Windows güvenlik duvarı ayarlarını aç" Margin="0,0,8,0" Click="OnOpenFirewall" />
+                                            <Button HorizontalAlignment="Left" Content="Yeniden kontrol et" Click="OnCheckFirewall" />
+                                        </WrapPanel>
                                     </StackPanel>
                                 </Border>
                             </StackPanel>

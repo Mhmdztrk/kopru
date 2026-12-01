@@ -139,6 +139,8 @@ sealed partial class MainWindow : Window
 
         _ = StartServerAsync();
         _ = CheckFirewallAsync();
+        // Windows'un izin penceresi ya da ayar sayfası kapanınca pencereye dönülür: durum yeniden okunur.
+        Activated += (_, _) => _ = CheckFirewallAsync();
     }
 
     // Görünürken ses çubuğu akıcı oynasın diye saniyede 20 kez güncellenir. Tepsideyken ya da simge durumundayken
@@ -244,10 +246,21 @@ sealed partial class MainWindow : Window
         await CheckRemoteAsync();
     }
 
+    // Program kural eklemez (bkz. FirewallRule); sadece durumu okur ve ne yapılacağını söyler.
     async Task CheckFirewallAsync()
     {
-        var allowed = await Task.Run(FirewallRule.IsAllowed);
-        FirewallWarning.Visibility = allowed ? Visibility.Collapsed : Visibility.Visible;
+        var state = await Task.Run(FirewallRule.Check);
+        FirewallText.Text = state switch
+        {
+            FirewallState.Blocked =>
+                "Windows güvenlik duvarı Köprü'yü engelliyor (izin penceresinde İptal seçilmiş olabilir), telefon Wi-Fi ile bağlanamaz. " +
+                "Ayarlarda listeden Köprü'yü bulup kullandığınız ağ türünün (Özel ya da Ortak) kutusunu işaretleyin, sonra Yeniden kontrol et'e basın.",
+            FirewallState.NoRule =>
+                "Güvenlik duvarı telefonun bağlanmasına henüz izin vermiyor. Windows'un açtığı \"Erişime izin ver\" penceresinde izin verin. " +
+                "Pencere kapandıysa ayarlarda \"Başka bir uygulamaya izin ver\" ile bu Köprü dosyasını ekleyin.",
+            _ => "",
+        };
+        FirewallWarning.Visibility = state is FirewallState.Blocked or FirewallState.NoRule ? Visibility.Visible : Visibility.Collapsed;
     }
 
     void OnClosing(object? sender, CancelEventArgs e)
@@ -509,13 +522,9 @@ sealed partial class MainWindow : Window
 
     void OnExitClicked(object sender, RoutedEventArgs e) => Exit();
 
-    async void OnAllowFirewall(object sender, RoutedEventArgs e)
-    {
-        FirewallButton.IsEnabled = false;
-        await FirewallRule.AddAsync();
-        await CheckFirewallAsync();
-        FirewallButton.IsEnabled = true;
-    }
+    void OnOpenFirewall(object sender, RoutedEventArgs e) => FirewallRule.OpenSettings();
+
+    async void OnCheckFirewall(object sender, RoutedEventArgs e) => await CheckFirewallAsync();
 
     // Kamera iş parçacığından çağrılır. Önizleme sadece görünürken ve önceki kare çizildiyse güncellenir.
     void OnPreviewReady(byte[] pixels, int width, int height)
