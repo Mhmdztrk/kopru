@@ -25,6 +25,12 @@ static class KopruTv
     const byte PairRejected = 4;
     const byte PairBusy = 5;
     const string ApproveKind = "TAPR";
+    const string PointerKind = "TPTR";
+    const int PointerVersion = 1;
+    const byte PointerReady = 1;
+    const byte PointerDisabled = 2;
+    const byte PointerUnknown = 3;
+    public const string PointerLink = "koprutv://pointer";
     static readonly TimeSpan ConnectLimit = TimeSpan.FromSeconds(5);
 
     public sealed record Paired(string Token, string Fingerprint);
@@ -139,14 +145,73 @@ static class KopruTv
         }
     }
 
+    // Fare (TPTR, Köprü TV 1.2): bağlanır ve Köprü TV'nin durumunu okur. Hazırsa komut yazılacak bağlantı döner,
+    // değilse kullanıcıya gösterilecek açıklama. Biçim tv/TASARIM.md'de.
+    public static async Task<(SslStream? Link, string? Error, bool Disabled)> OpenPointerAsync(
+        string host, string token, string fingerprint, CancellationToken cancel)
+    {
+        var stream = await OpenAsync(host, PointerKind, PointerVersion, token, fingerprint, cancel);
+        try
+        {
+            var status = new byte[1];
+            if (await stream.ReadAsync(status, cancel) == 0)
+                return Fail("Televizyondaki Köprü TV fareyi bilmiyor. Köprü TV'nin yeni sürümünü (1.2) kurun.");
+            return status[0] switch
+            {
+                PointerReady => (stream, null, false),
+                PointerDisabled => Fail("Televizyonda Köprü TV'nin fare izni kapalı. Televizyonda Ayarlar > Erişilebilirlik'ten \"Köprü TV: telefondan fare\"yi açın.", disabled: true),
+                PointerUnknown => Fail("Köprü TV bu bilgisayarı tanımadı. Yeniden eşleşin."),
+                _ => Fail("Köprü TV beklenmeyen bir yanıt verdi."),
+            };
+        }
+        catch
+        {
+            await stream.DisposeAsync();
+            throw;
+        }
+
+        (SslStream?, string?, bool) Fail(string error, bool disabled = false)
+        {
+            stream.Dispose();
+            return (null, error, disabled);
+        }
+    }
+
+    // Fare komutları: [tür][yük], sayılar little endian.
+    public static byte[] PointerTap(double x, double y)
+    {
+        var message = new byte[5];
+        message[0] = 7;
+        BitConverter.TryWriteBytes(message.AsSpan(1), (ushort)Math.Round(Math.Clamp(x, 0, 1) * ushort.MaxValue));
+        BitConverter.TryWriteBytes(message.AsSpan(3), (ushort)Math.Round(Math.Clamp(y, 0, 1) * ushort.MaxValue));
+        return message;
+    }
+
+    // Çentikler parmak yönünde: pozitif y içeriği aşağı çeker (tekerleği yukarı çevirmek gibi).
+    public static byte[] PointerScroll(int dx, int dy)
+    {
+        var message = new byte[5];
+        message[0] = 4;
+        BitConverter.TryWriteBytes(message.AsSpan(1), (short)Math.Clamp(dx, short.MinValue, short.MaxValue));
+        BitConverter.TryWriteBytes(message.AsSpan(3), (short)Math.Clamp(dy, short.MinValue, short.MaxValue));
+        return message;
+    }
+
+    public static readonly byte[] PointerBack = [5];
+    public static readonly byte[] PointerKeepAlive = [0];
+
     // Ekran akışı: TLS kurulur, sertifika saklanan parmak iziyle doğrulanır, selam gider. Akışı okumak çağıranın işi.
     // Parmak izi tutmazsa AuthenticationException atılır.
-    public static async Task<SslStream> OpenScreenAsync(string host, string token, string fingerprint, CancellationToken cancel)
+    public static Task<SslStream> OpenScreenAsync(string host, string token, string fingerprint, CancellationToken cancel) =>
+        OpenAsync(host, ScreenKind, ScreenStream.Version, token, fingerprint, cancel);
+
+    // Eşleşilmiş Köprü TV'ye anahtarla açılan bağlantılar (ekran, fare): sertifika saklanan parmak iziyle doğrulanır.
+    static async Task<SslStream> OpenAsync(string host, string kind, int version, string token, string fingerprint, CancellationToken cancel)
     {
         var stream = await ConnectAsync(host, certificate => Pairing.Fingerprint(certificate) == fingerprint, cancel);
         try
         {
-            await stream.WriteAsync(Hello(ScreenKind, ScreenStream.Version, token), cancel);
+            await stream.WriteAsync(Hello(kind, version, token), cancel);
             await stream.FlushAsync(cancel);
             return stream;
         }

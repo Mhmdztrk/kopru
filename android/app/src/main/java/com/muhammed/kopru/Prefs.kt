@@ -372,6 +372,11 @@ class Prefs(context: Context) {
         get() = store.getInt(KEY_SCREEN_MONITOR, 0)
         set(value) = store.edit().putInt(KEY_SCREEN_MONITOR, value).apply()
 
+    // Televizyon kumandası: yön tuşları yerine fare (Köprü TV'de imleç) seçili mi.
+    var tvMouse: Boolean
+        get() = store.getBoolean(KEY_TV_MOUSE, false)
+        set(value) = store.edit().putBoolean(KEY_TV_MOUSE, value).apply()
+
     var screenGesturesShown: Boolean
         get() = store.getBoolean(KEY_SCREEN_GESTURES_SHOWN, false)
         set(value) = store.edit().putBoolean(KEY_SCREEN_GESTURES_SHOWN, value).apply()
@@ -517,6 +522,7 @@ class Prefs(context: Context) {
         const val KEY_SCREEN_QUALITY = "screenQuality"
         const val KEY_SCREEN_GESTURES_SHOWN = "screenGesturesShown"
         const val KEY_SCREEN_MONITOR = "screenMonitor"
+        const val KEY_TV_MOUSE = "tvMouse"
         const val KEY_TVS = "tvs"
         const val KEY_ACTIVE_TV = "activeTv"
 

@@ -22,6 +22,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
@@ -50,6 +51,22 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
     private lateinit var appPair: MaterialButton
     private lateinit var screenToggle: MaterialButton
     private lateinit var typing: TextInputEditText
+    private lateinit var dpad: View
+    private lateinit var mouseBox: View
+    private lateinit var mouseStatus: TextView
+    private lateinit var mouseAction: MaterialButton
+
+    // Fare: dokunmatik yüzeyin hareketleri Köprü TV'ye TvPointer ile gider.
+    private var pointer: TvPointer? = null
+    private lateinit var gestures: TouchpadGestures
+    private var carryX = 0f
+    private var carryY = 0f
+    private var scrollX = ScrollNotches(1f, true)
+    private var scrollY = ScrollNotches(1f, true)
+    private var pointerSettingsSent = false
+
+    // Uygulamalar, ses düzeyi, sistem eylemleri, ayar ekranları, diğer tuşlar, televizyon bilgisi.
+    private lateinit var extras: TvExtras
 
     private val main = Handler(Looper.getMainLooper())
     private var discovery: TvDiscovery? = null
@@ -95,6 +112,17 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
         appPair = findViewById(R.id.tv_app_pair)
         screenToggle = findViewById(R.id.tv_screen_toggle)
         typing = findViewById(R.id.tv_type)
+        dpad = findViewById(R.id.tv_dpad)
+        mouseBox = findViewById(R.id.tv_mouse)
+        mouseStatus = findViewById(R.id.tv_mouse_status)
+        mouseAction = findViewById(R.id.tv_mouse_action)
+        setUpMouse()
+        extras = TvExtras(this, object : TvExtras.Host {
+            override fun key(code: Int) = press(code)
+            override fun launch(link: String) = remote?.launch(link) == true
+            override fun pairApp() = requestAppApproval()
+            override fun notConnected() = notConnectedHint()
+        })
 
         findViewById<View>(R.id.tv_manual).setOnClickListener { askAddress() }
         findViewById<View>(R.id.tv_change).setOnClickListener { showPicker() }
@@ -252,6 +280,8 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
         panel.visibility = View.VISIBLE
         findViewById<TextView>(R.id.header_subtitle).text = current.name
         if (started) startSession(current)
+        renderMouse()
+        extras.bind(current)
     }
 
     private fun startSession(current: Tv) {
@@ -283,6 +313,7 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
         remote?.stop()
         remote = null
         stopFeed()
+        stopPointer()
     }
 
     private fun identity() = TvIdentity.load(File(filesDir, IDENTITY_FILE))
@@ -296,8 +327,10 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
         override fun onRemoteInfo(info: TvRemote.Info) {
             runOnUiThread {
                 if (id != session) return@runOnUiThread
+                val volumeChanged = this@TvActivity.info?.let { it.volume != info.volume || it.muted != info.muted } ?: true
                 this@TvActivity.info = info
                 renderInfo()
+                if (volumeChanged) extras.onRemoteVolumeChanged()
             }
         }
     }
@@ -325,7 +358,7 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
         status.text = parts.joinToString(" · ")
     }
 
-    private fun appLabel(app: String): String? = when (app) {
+    private fun appLabel(app: String): String? = extras.appName(app) ?: when (app) {
         "" -> null
         "com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher", "com.google.android.leanbacklauncher" ->
             getString(R.string.tv_home_screen)
@@ -335,7 +368,7 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
         "com.amazon.amazonvideo.livingroom" -> "Prime Video"
         "com.disney.disneyplus" -> "Disney+"
         "com.spotify.tv.android" -> "Spotify"
-        "com.muhammed.kopru.tv" -> "Köprü TV"
+        "app.kopru.tv" -> "Köprü TV"
         else -> app
     }
 
@@ -498,6 +531,158 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
         val open = pairing ?: return
         pairing = null
         thread(name = "tv-eslesme-kapat") { open.close() }
+    }
+
+    // --- Fare (Köprü TV'de imleç) ---
+
+    private fun setUpMouse() {
+        val modes = findViewById<MaterialButtonToggleGroup>(R.id.tv_mode)
+        modes.check(if (prefs.tvMouse) R.id.tv_mode_mouse else R.id.tv_mode_keys)
+        modes.addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            prefs.tvMouse = id == R.id.tv_mode_mouse
+            renderMouse()
+        }
+
+        val density = resources.displayMetrics.density
+        scrollX = ScrollNotches(SCROLL_NOTCH_DP * density, true)
+        scrollY = ScrollNotches(SCROLL_NOTCH_DP * density, true)
+        gestures = TouchpadGestures(density, object : TouchpadGestures.Output {
+            override fun onMove(dx: Float, dy: Float) {
+                // Televizyona dp'nin dörtte biri biriminde gider; küsurat sonraki harekete kalır.
+                val speed = MOVE_UNITS_PER_DP * prefs.mouseSpeed / density
+                carryX += dx * speed
+                carryY += dy * speed
+                val moveX = carryX.toInt()
+                val moveY = carryY.toInt()
+                carryX -= moveX
+                carryY -= moveY
+                if (moveX != 0 || moveY != 0) pointer?.move(moveX, moveY)
+            }
+
+            override fun onScroll(dx: Float, dy: Float) {
+                val notchesX = scrollX.add(dx)
+                val notchesY = scrollY.add(dy)
+                if (notchesX != 0 || notchesY != 0) pointer?.scroll(notchesX, notchesY)
+            }
+
+            override fun onTap(fingers: Int) {
+                if (fingers >= 2) pointer?.back() else pointer?.click()
+            }
+
+            override fun onLongPress() {
+                pointer?.longPress()
+            }
+        })
+
+        findViewById<View>(R.id.tv_touchpad).setOnTouchListener { _, event ->
+            onTouchpad(event)
+            true
+        }
+        screen.setOnTouchListener { _, event -> onScreenTouch(event) }
+    }
+
+    private fun onTouchpad(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                carryX = 0f
+                carryY = 0f
+                scrollX.reset()
+                scrollY.reset()
+                gestures.down(event.eventTime, event.x, event.y)
+            }
+            MotionEvent.ACTION_POINTER_DOWN ->
+                gestures.pointerDown(event.pointerCount, event.average(MotionEvent::getX), event.average(MotionEvent::getY))
+            MotionEvent.ACTION_POINTER_UP -> gestures.pointerUp(
+                event.average(MotionEvent::getX, skip = event.actionIndex),
+                event.average(MotionEvent::getY, skip = event.actionIndex),
+            )
+            MotionEvent.ACTION_MOVE ->
+                gestures.move(event.pointerCount, event.average(MotionEvent::getX), event.average(MotionEvent::getY))
+            MotionEvent.ACTION_UP -> gestures.up(event.eventTime)
+        }
+    }
+
+    // Ekran görüntüsüne kısa dokunma: televizyonda o noktaya dokunulur. Sürme sayfayı kaydırır (ScrollView alır).
+    private fun onScreenTouch(event: MotionEvent): Boolean {
+        val current = pointer ?: return false
+        if (current.state != TvPointer.State.READY) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> return true
+            MotionEvent.ACTION_UP -> {
+                if (event.eventTime - event.downTime > TouchpadGestures.TAP_MS) return true
+                val image = screen.drawable ?: return true
+                // fitCenter: görüntü ortalanmış ve oranı korunmuş; kenardaki siyah boşluğa dokunma yok sayılır.
+                val scale = minOf(screen.width.toFloat() / image.intrinsicWidth, screen.height.toFloat() / image.intrinsicHeight)
+                val shownWidth = image.intrinsicWidth * scale
+                val shownHeight = image.intrinsicHeight * scale
+                val x = (event.x - (screen.width - shownWidth) / 2) / shownWidth
+                val y = (event.y - (screen.height - shownHeight) / 2) / shownHeight
+                if (x in 0f..1f && y in 0f..1f) current.tapAt(x, y)
+                return true
+            }
+        }
+        return true
+    }
+
+    // Fare seçiliyse yön tuşlarının yerine dokunmatik yüzey çıkar ve Köprü TV'ye bağlanılır.
+    private fun renderMouse() {
+        val mouse = prefs.tvMouse
+        dpad.visibility = if (mouse) View.GONE else View.VISIBLE
+        mouseBox.visibility = if (mouse) View.VISIBLE else View.GONE
+        val current = tv
+        if (!mouse || !started || current == null) {
+            stopPointer()
+            return
+        }
+        if (!current.hasApp) {
+            stopPointer()
+            showMouseState(getString(R.string.tv_mouse_needs_app), R.string.tv_app_pair) { requestAppApproval() }
+            return
+        }
+        if (pointer == null) {
+            pointerSettingsSent = false
+            pointer = TvPointer(current) { state -> onPointerState(state) }
+            onPointerState(TvPointer.State.CONNECTING)
+        }
+    }
+
+    private fun stopPointer() {
+        pointer?.stop()
+        pointer = null
+    }
+
+    private fun onPointerState(state: TvPointer.State) {
+        when (state) {
+            TvPointer.State.CONNECTING -> showMouseState(getString(R.string.tv_mouse_connecting))
+            TvPointer.State.READY -> showMouseState(getString(R.string.tv_mouse_ready))
+            TvPointer.State.DISABLED -> showMouseState(getString(R.string.tv_mouse_disabled), R.string.tv_mouse_open_settings) {
+                // Ayar ekranı televizyonda kumanda bağlantısıyla açılır; kullanıcı orada Köprü TV'yi seçer.
+                if (remote?.launch(TvApp.LINK_POINTER) == true) {
+                    pointerSettingsSent = true
+                    mouseStatus.setText(R.string.tv_mouse_settings_opened)
+                } else {
+                    notConnectedHint()
+                }
+            }
+            TvPointer.State.OUTDATED -> showMouseState(getString(R.string.tv_mouse_outdated))
+            TvPointer.State.REJECTED -> showMouseState(getString(R.string.tv_mouse_rejected), R.string.tv_app_pair) { requestAppApproval() }
+            TvPointer.State.UNREACHABLE -> {
+                // Köprü TV kapalı olabilir: bir kez kumandayla açtırılır.
+                if (!openSent) openSent = remote?.launch(TvApp.LINK_OPEN) == true
+                showMouseState(getString(R.string.tv_mouse_unreachable))
+            }
+        }
+        if (state == TvPointer.State.DISABLED && pointerSettingsSent) mouseStatus.setText(R.string.tv_mouse_settings_opened)
+    }
+
+    private fun showMouseState(text: String, action: Int? = null, onAction: (() -> Unit)? = null) {
+        mouseStatus.text = text
+        mouseAction.visibility = if (action != null) View.VISIBLE else View.GONE
+        if (action != null) {
+            mouseAction.setText(action)
+            mouseAction.setOnClickListener { onAction?.invoke() }
+        }
     }
 
     // --- TV ekranı (Köprü TV) ---
@@ -685,6 +870,9 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
                     stopFeed()
                     screenVisible = true
                     renderScreen()
+                    stopPointer()
+                    renderMouse()
+                    extras.bind(saved)
                 }
             }
         }
@@ -714,6 +902,8 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
         const val REPEAT_EVERY_MS = 110L
         const val HINT_EVERY_MS = 2500L
         const val MISSING_AFTER = 3
+        const val MOVE_UNITS_PER_DP = 4f
+        const val SCROLL_NOTCH_DP = 28f
         const val YOUTUBE = "https://www.youtube.com"
         const val NETFLIX = "https://www.netflix.com/title"
     }

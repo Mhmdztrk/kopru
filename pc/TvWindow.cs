@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Windows;
@@ -42,6 +43,10 @@ sealed class TvWindow : Window
     readonly TvRemote _remote;
     readonly CancellationTokenSource _closing = new();
     readonly SemaphoreSlim _writing = new(1, 1);
+    readonly SemaphoreSlim _pointerWriting = new(1, 1);
+    SslStream? _pointer;
+    bool _pointerSettingsSent;
+    static readonly TimeSpan PointerKeepAliveEvery = TimeSpan.FromSeconds(20);
     Stream? _screenStream;
     TvPairing? _pairing;
     bool _screenRunning;
@@ -147,7 +152,28 @@ sealed class TvWindow : Window
         DockPanel.SetDock(side, Dock.Right);
 
         _status.Margin = new Thickness(12, 6, 12, 8);
-        _status.Text = "Pencere seçiliyken klavye de çalışır: oklar, Enter (Tamam), Esc ya da Geri silme (Geri), Home (Ana ekran), + ve − (ses), boşluk (oynat/duraklat).";
+        _status.Text = "Pencere seçiliyken klavye de çalışır: oklar, Enter (Tamam), Esc ya da Geri silme (Geri), Home (Ana ekran), + ve − (ses), boşluk (oynat/duraklat). TV görüntüsüne tıklayınca televizyonda orası tıklanır, tekerlek kaydırır, sağ tık geri gider (Köprü TV 1.2).";
+        _screen.MouseLeftButtonUp += (_, e) =>
+        {
+            if (_screen.Source == null || _screen.ActualWidth <= 0 || _screen.ActualHeight <= 0)
+                return;
+            var point = e.GetPosition(_screen);
+            _ = SendPointerAsync(KopruTv.PointerTap(point.X / _screen.ActualWidth, point.Y / _screen.ActualHeight));
+        };
+        _screen.MouseRightButtonUp += (_, _) =>
+        {
+            if (_screen.Source != null)
+                _ = SendPointerAsync(KopruTv.PointerBack);
+        };
+        _screen.MouseWheel += (_, e) =>
+        {
+            if (_screen.Source == null)
+                return;
+            // Tekerlek yukarı: içerik aşağı iner (sayfa yukarı). Shift basılıyken yana kayar.
+            var notches = Math.Sign(e.Delta) * Math.Max(1, Math.Abs(e.Delta) / 120);
+            var sideways = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+            _ = SendPointerAsync(KopruTv.PointerScroll(sideways ? notches : 0, sideways ? 0 : notches));
+        };
         DockPanel.SetDock(_status, Dock.Bottom);
 
         var root = new DockPanel();
@@ -677,10 +703,67 @@ sealed class TvWindow : Window
         e.Handled = true;
     }
 
+    // Fare (Köprü TV 1.2): bağlantı ilk komutta açılır, 20 saniyede bir canlı tutulur, koparsa sonraki komutta yeniden
+    // açılır. Köprü TV'de fare izni kapalıysa ayar ekranı bir kez kumandayla televizyonda açtırılır.
+    async Task SendPointerAsync(byte[] message)
+    {
+        if (_entry.Token is not { } token || _entry.Fingerprint is not { } fingerprint)
+            return;
+        await _pointerWriting.WaitAsync();
+        try
+        {
+            if (_pointer == null)
+            {
+                var (link, error, disabled) = await KopruTv.OpenPointerAsync(_entry.Host, token, fingerprint, _closing.Token);
+                if (link == null)
+                {
+                    _status.Text = error ?? "";
+                    if (disabled && !_pointerSettingsSent)
+                        _pointerSettingsSent = await _remote.LaunchAsync(KopruTv.PointerLink);
+                    return;
+                }
+                _pointer = link;
+                _ = KeepPointerAliveAsync(link);
+            }
+            await _pointer.WriteAsync(message, _closing.Token);
+            await _pointer.FlushAsync(_closing.Token);
+        }
+        catch (Exception e) when (IsLinkFailure(e) || e is SocketException || e is OperationCanceledException)
+        {
+            _pointer?.Dispose();
+            _pointer = null;
+            if (!_closing.IsCancellationRequested)
+                _status.Text = "Köprü TV'ye ulaşılamadı; fare komutu gitmedi. Televizyon açık mı?";
+        }
+        finally
+        {
+            _pointerWriting.Release();
+        }
+    }
+
+    async Task KeepPointerAliveAsync(SslStream link)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(PointerKeepAliveEvery, _closing.Token);
+                if (_pointer != link)
+                    return;
+                await SendPointerAsync(KopruTv.PointerKeepAlive);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Pencere kapandı.
+        }
+    }
+
     void Shutdown()
     {
         _screenRunning = false;
         _closing.Cancel();
+        _pointer?.Dispose();
         _remote.Dispose();
         _pairing?.Dispose();
         _pairing = null;

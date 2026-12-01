@@ -18,7 +18,6 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputEditText
 import org.json.JSONArray
 import java.util.Locale
-import kotlin.math.abs
 
 // Telefon ekranını dokunmatik yüzey ve klavye olarak kullanır.
 @SuppressLint("ClickableViewAccessibility")
@@ -32,20 +31,11 @@ class TouchpadActivity : AppCompatActivity(), ControlLink.Listener {
     private var link: ControlLink? = null
     private var panel: BottomSheetDialog? = null
 
-    private var startX = 0f
-    private var startY = 0f
-    private var lastX = 0f
-    private var lastY = 0f
     private var carryX = 0f
     private var carryY = 0f
-    private var downTime = 0L
-    private var moved = false
-    private var maxPointers = 0
-
     private var mouseSpeed = 1f
-    private var tapToClick = true
     private var scroll = ScrollNotches(1f, true)
-    private var tapSlop = 0f
+    private lateinit var gestures: TouchpadGestures
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,7 +47,18 @@ class TouchpadActivity : AppCompatActivity(), ControlLink.Listener {
         hint = findViewById(R.id.touchpad_hint)
         text = findViewById(R.id.keyboard_text)
         keysScroll = findViewById(R.id.key_row_scroll)
-        tapSlop = TAP_SLOP_DP * resources.displayMetrics.density
+        gestures = TouchpadGestures(resources.displayMetrics.density, object : TouchpadGestures.Output {
+            override fun onMove(dx: Float, dy: Float) = moveCursor(dx, dy)
+
+            override fun onScroll(dx: Float, dy: Float) {
+                val notches = scroll.add(dy)
+                if (notches != 0) link?.send("!scroll $notches")
+            }
+
+            override fun onTap(fingers: Int) {
+                link?.send(if (fingers >= 2) "!click right" else "!click left")
+            }
+        })
 
         findViewById<View>(R.id.touchpad).setOnTouchListener { _, event ->
             onTouchpad(event)
@@ -131,9 +132,9 @@ class TouchpadActivity : AppCompatActivity(), ControlLink.Listener {
 
     private fun applySettings() {
         mouseSpeed = prefs.mouseSpeed
-        tapToClick = prefs.tapToClick
+        gestures.tapToClick = prefs.tapToClick
         scroll = ScrollNotches.forSpeed(resources.displayMetrics.density, prefs.scrollSpeed, prefs.naturalScroll)
-        hint.setText(if (tapToClick) R.string.touchpad_hint else R.string.touchpad_hint_no_tap)
+        hint.setText(if (prefs.tapToClick) R.string.touchpad_hint else R.string.touchpad_hint_no_tap)
         keysScroll.visibility = if (prefs.showKeyBar) View.VISIBLE else View.GONE
         applyKeepScreenOn(prefs.keepScreenOn)
     }
@@ -157,70 +158,32 @@ class TouchpadActivity : AppCompatActivity(), ControlLink.Listener {
     private fun onTouchpad(event: MotionEvent) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                startX = event.x
-                startY = event.y
-                lastX = event.x
-                lastY = event.y
                 carryX = 0f
                 carryY = 0f
-                downTime = event.eventTime
-                moved = false
-                maxPointers = 1
                 scroll.reset()
+                gestures.down(event.eventTime, event.x, event.y)
             }
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                maxPointers = maxOf(maxPointers, event.pointerCount)
-                startX = average(event, MotionEvent::getX)
-                startY = average(event, MotionEvent::getY)
-                lastY = startY
-            }
-            // Kalkan parmak ortalamadan çıkar; hesaba katılmazsa sayfa sıçrar.
-            MotionEvent.ACTION_POINTER_UP -> lastY = average(event, MotionEvent::getY, skip = event.actionIndex)
-            MotionEvent.ACTION_MOVE -> if (maxPointers >= 2) moveTwoFingers(event) else moveOneFinger(event)
-            MotionEvent.ACTION_UP -> {
-                if (tapToClick && !moved && event.eventTime - downTime < TAP_MS) {
-                    link?.send(if (maxPointers >= 2) "!click right" else "!click left")
-                }
-            }
+            MotionEvent.ACTION_POINTER_DOWN ->
+                gestures.pointerDown(event.pointerCount, event.average(MotionEvent::getX), event.average(MotionEvent::getY))
+            MotionEvent.ACTION_POINTER_UP -> gestures.pointerUp(
+                event.average(MotionEvent::getX, skip = event.actionIndex),
+                event.average(MotionEvent::getY, skip = event.actionIndex),
+            )
+            MotionEvent.ACTION_MOVE ->
+                gestures.move(event.pointerCount, event.average(MotionEvent::getX), event.average(MotionEvent::getY))
+            MotionEvent.ACTION_UP -> gestures.up(event.eventTime)
         }
     }
 
-    private fun moveOneFinger(event: MotionEvent) {
-        if (abs(event.x - startX) + abs(event.y - startY) > tapSlop) moved = true
-
-        // Küsurat sonraki harekete kalır, yavaş hareketler kaybolmaz.
-        carryX += (event.x - lastX) * MOUSE_SPEED * mouseSpeed
-        carryY += (event.y - lastY) * MOUSE_SPEED * mouseSpeed
+    // Küsurat sonraki harekete kalır, yavaş hareketler kaybolmaz.
+    private fun moveCursor(dx: Float, dy: Float) {
+        carryX += dx * MOUSE_SPEED * mouseSpeed
+        carryY += dy * MOUSE_SPEED * mouseSpeed
         val moveX = carryX.toInt()
         val moveY = carryY.toInt()
         carryX -= moveX
         carryY -= moveY
         if (moveX != 0 || moveY != 0) link?.send("!move $moveX $moveY")
-        lastX = event.x
-        lastY = event.y
-    }
-
-    // İki parmak kalktıktan sonra kalan parmak imleci oynatmaz: yoksa imleç son anda kayar.
-    private fun moveTwoFingers(event: MotionEvent) {
-        if (event.pointerCount < 2) return
-        val x = average(event, MotionEvent::getX)
-        val y = average(event, MotionEvent::getY)
-        if (abs(x - startX) + abs(y - startY) > tapSlop) moved = true
-
-        val notches = scroll.add(y - lastY)
-        if (notches != 0) link?.send("!scroll $notches")
-        lastY = y
-    }
-
-    private fun average(event: MotionEvent, read: MotionEvent.(Int) -> Float, skip: Int = -1): Float {
-        var sum = 0f
-        var count = 0
-        for (i in 0 until event.pointerCount) {
-            if (i == skip) continue
-            sum += event.read(i)
-            count++
-        }
-        return if (count > 0) sum / count else 0f
     }
 
     private fun sendText() {
@@ -247,7 +210,17 @@ class TouchpadActivity : AppCompatActivity(), ControlLink.Listener {
     private companion object {
         const val REQUEST_VOICE = 1
         const val MOUSE_SPEED = 1.6f
-        const val TAP_SLOP_DP = 8f
-        const val TAP_MS = 250L
     }
+}
+
+// Parmakların ortalama konumu. skip: hesaba katılmayacak parmak (kalkmakta olan).
+fun MotionEvent.average(read: MotionEvent.(Int) -> Float, skip: Int = -1): Float {
+    var sum = 0f
+    var count = 0
+    for (i in 0 until pointerCount) {
+        if (i == skip) continue
+        sum += read(i)
+        count++
+    }
+    return if (count > 0) sum / count else 0f
 }

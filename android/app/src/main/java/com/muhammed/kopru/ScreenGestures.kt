@@ -59,6 +59,85 @@ class ScrollNotches(private val pixelsPerNotch: Float, private val natural: Bool
     }
 }
 
+// Dokunmatik yüzey (bilgisayar ve televizyon için): tek parmak imleci gezdirir, iki parmak kaydırır. Parmak
+// kaymadan kısa dokunma tıklamadır (kaç parmakla dokunulduğu bildirilir), tek parmakla basılı tutup bırakmak uzun
+// basmadır. Hareketler piksel olarak bildirilir; hız ve yön çevirisi çağıranın işi. Android'e bağlı değildir:
+// zaman ve parmakların ortalama konumu dışarıdan gelir.
+class TouchpadGestures(density: Float, private val output: Output) {
+
+    interface Output {
+        fun onMove(dx: Float, dy: Float)
+        fun onScroll(dx: Float, dy: Float)
+        fun onTap(fingers: Int)
+        fun onLongPress() = Unit
+    }
+
+    var tapToClick = true
+
+    private val tapSlop = TAP_SLOP_DP * density
+    private var startX = 0f
+    private var startY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var downTime = 0L
+    private var moved = false
+    private var maxPointers = 0
+
+    fun down(time: Long, x: Float, y: Float) {
+        startX = x
+        startY = y
+        lastX = x
+        lastY = y
+        downTime = time
+        moved = false
+        maxPointers = 1
+    }
+
+    // Yeni parmak: x, y bütün parmakların ortalaması.
+    fun pointerDown(count: Int, x: Float, y: Float) {
+        maxPointers = maxOf(maxPointers, count)
+        startX = x
+        startY = y
+        lastX = x
+        lastY = y
+    }
+
+    // Kalkan parmak ortalamadan çıkar: x, y kalanların ortalaması. Hesaba katılmazsa sayfa sıçrar.
+    fun pointerUp(x: Float, y: Float) {
+        lastX = x
+        lastY = y
+    }
+
+    // count: ekrandaki parmak sayısı, x, y: ortalamaları.
+    fun move(count: Int, x: Float, y: Float) {
+        if (abs(x - startX) + abs(y - startY) > tapSlop) moved = true
+        if (maxPointers >= 2) {
+            // İki parmak kalktıktan sonra kalan parmak imleci oynatmaz: yoksa imleç son anda kayar.
+            if (count < 2) return
+            output.onScroll(x - lastX, y - lastY)
+        } else {
+            output.onMove(x - lastX, y - lastY)
+        }
+        lastX = x
+        lastY = y
+    }
+
+    fun up(time: Long) {
+        if (moved) return
+        val held = time - downTime
+        when {
+            tapToClick && held < TAP_MS -> output.onTap(if (maxPointers >= 2) 2 else 1)
+            maxPointers == 1 && held >= LONG_PRESS_MS -> output.onLongPress()
+        }
+    }
+
+    companion object {
+        const val TAP_SLOP_DP = 8f
+        const val TAP_MS = 250L
+        const val LONG_PRESS_MS = 450L
+    }
+}
+
 // Ekranı gör dokunuşlarını hareketlere çevirir. Android'e bağlı değildir: zaman dışarıdan gelir, zamanlayıcıyı
 // çağıran kurar (deadline). Böylece kararlar telefon olmadan da denenebilir.
 //

@@ -23,8 +23,8 @@ android {
         applicationId = "app.kopru"
         minSdk = 26
         targetSdk = 36
-        versionCode = 36
-        versionName = "4.31"
+        versionCode = 37
+        versionName = "4.32"
 
         // -PyanKopya ile derlenince asıl uygulamaya dokunmadan yanına kurulabilir (test için).
         if (project.hasProperty("yanKopya")) {

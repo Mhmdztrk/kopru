@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Televizyonda yapılabilen diğer her şey (bkz. TvExtras): uygulamalar, ses düzeyi, sistem eylemleri, ayar
+     ekranları, diğer kumanda tuşları, bağlantı açma ve televizyonun bilgileri. Düğmeler koddan eklenir. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/tvx_needs_app"
+        style="@style/Note"
+        android:layout_marginStart="4dp"
+        android:layout_marginTop="16dp"
+        android:text="@string/tvx_needs_app"
+        android:visibility="gone" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/tvx_pair"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="4dp"
+        android:text="@string/tv_app_pair"
+        android:visibility="gone" />
+
+    <!-- Uygulamalar -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            style="@style/CardTitle"
+            android:layout_width="0dp"
+            android:layout_marginStart="4dp"
+            android:layout_weight="1"
+            android:text="@string/tvx_apps" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/tvx_apps_refresh"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/tvx_refresh" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvx_apps_status"
+        style="@style/Note"
+        android:layout_marginStart="4dp"
+        android:accessibilityLiveRegion="polite" />
+
+    <LinearLayout
+        android:id="@+id/tvx_apps"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="-4dp"
+        android:layout_marginEnd="-4dp"
+        android:orientation="vertical" />
+
+    <!-- Ses düzeyi -->
+    <TextView
+        style="@style/CardTitle"
+        android:layout_marginStart="4dp"
+        android:layout_marginTop="16dp"
+        android:text="@string/tvx_volume" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <com.google.android.material.slider.Slider
+            android:id="@+id/tvx_volume"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:contentDescription="@string/tvx_volume"
+            android:stepSize="1"
+            android:valueFrom="0"
+            android:valueTo="100"
+            app:labelBehavior="gone" />
+
+        <TextView
+            android:id="@+id/tvx_volume_value"
+            android:layout_width="48dp"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:textAppearance="?attr/textAppearanceTitleMedium" />
+    </LinearLayout>
+
+    <!-- Sistem -->
+    <TextView
+        style="@style/CardTitle"
+        android:layout_marginStart="4dp"
+        android:layout_marginTop="16dp"
+        android:text="@string/tvx_system" />
+
+    <LinearLayout
+        android:id="@+id/tvx_system"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="-4dp"
+        android:layout_marginEnd="-4dp"
+        android:orientation="vertical" />
+
+    <TextView
+        android:id="@+id/tvx_system_status"
+        style="@style/Note"
+        android:layout_marginStart="4dp"
+        android:accessibilityLiveRegion="polite"
+        android:visibility="gone" />
+
+    <!-- Ayar ekranları -->
+    <TextView
+        style="@style/CardTitle"
+        android:layout_marginStart="4dp"
+        android:layout_marginTop="16dp"
+        android:text="@string/tvx_settings" />
+
+    <LinearLayout
+        android:id="@+id/tvx_settings"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="-4dp"
+        android:layout_marginEnd="-4dp"
+        android:orientation="vertical" />
+
+    <!-- Diğer kumanda tuşları -->
+    <TextView
+        style="@style/CardTitle"
+        android:layout_marginStart="4dp"
+        android:layout_marginTop="16dp"
+        android:text="@string/tvx_keys" />
+
+    <LinearLayout
+        android:id="@+id/tvx_keys"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="-4dp"
+        android:layout_marginEnd="-4dp"
+        android:orientation="vertical" />
+
+    <!-- Bağlantı aç -->
+    <TextView
+        style="@style/CardTitle"
+        android:layout_marginStart="4dp"
+        android:layout_marginTop="16dp"
+        android:text="@string/tvx_link" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <com.google.android.material.textfield.TextInputLayout
+            style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="@string/tvx_link_hint">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/tvx_link"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:imeOptions="actionGo"
+                android:inputType="textUri"
+                android:maxLines="1" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/tvx_link_open"
+            style="@style/Widget.Material3.Button.IconButton.Filled"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_marginStart="8dp"
+            android:contentDescription="@string/tvx_link_open"
+            app:icon="@drawable/ic_send" />
+    </LinearLayout>
+
+    <!-- Televizyon bilgisi -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            style="@style/CardTitle"
+            android:layout_width="0dp"
+            android:layout_marginStart="4dp"
+            android:layout_weight="1"
+            android:text="@string/tvx_info" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/tvx_info_refresh"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/tvx_refresh" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvx_info"
+        style="@style/Note"
+        android:layout_marginStart="4dp"
+        android:layout_marginBottom="16dp"
+        android:lineSpacingExtra="4dp"
+        android:textIsSelectable="true" />
+</LinearLayout>

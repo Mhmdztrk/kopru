@@ -13,6 +13,8 @@ import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
+import org.json.JSONException
+import org.json.JSONObject
 
 // Televizyondaki Köprü TV uygulamasıyla bağlantı: TV'nin ekranını gösterir. Biçim tv/TASARIM.md'de.
 // Eşleşme TV'nin ekranındaki 6 haneli kodla bir kez yapılır; o bağlantıda görülen sertifikanın parmak izi saklanır,
@@ -22,6 +24,14 @@ object TvApp {
     const val LINK_OPEN = "koprutv://open"
     const val LINK_SHARE = "koprutv://share"
     const val LINK_PAIR = "koprutv://pair"
+    const val LINK_POINTER = "koprutv://pointer"
+    private const val COMMAND_KIND = "TCMD"
+    private const val COMMAND_VERSION = 1
+    private const val COMMAND_READ_TIMEOUT_MS = 20_000
+    private const val MAX_COMMAND_REPLY = 16 * 1024 * 1024
+    private const val BUFFER_BYTES = 64 * 1024
+    private const val POINTER_KIND = "TPTR"
+    private const val POINTER_VERSION = 1
     private const val PAIR_KIND = "TPAR"
     private const val PAIR_VERSION = 1
     private const val CONNECT_TIMEOUT_MS = 4000
@@ -131,6 +141,50 @@ object TvApp {
         }
         return Connection(socket.inputStream, socket.outputStream, socket)
     }
+
+    // Telefondan fare (TPTR): selam gönderilmiş bağlantı. İlk baytı Köprü TV'nin durumudur (bkz. TvPointer).
+    fun openPointer(host: String, token: String, fingerprint: String): Connection {
+        val socket = connect(host, PinnedTrustManager(fingerprint))
+        socket.soTimeout = PAIR_READ_TIMEOUT_MS
+        try {
+            socket.outputStream.write(Links.hello(POINTER_KIND, POINTER_VERSION, token))
+            socket.outputStream.flush()
+        } catch (e: IOException) {
+            socket.close()
+            throw e
+        }
+        return Connection(socket.inputStream, socket.outputStream, socket)
+    }
+
+    // Tek seferlik komut (TCMD, Köprü TV 1.2): bir satır gider, bir satır JSON gelir (bkz. TvExtras). Köprü TV eski
+    // sürümse komutu tanımaz ve cevapsız kapatır: bu durumda OutdatedException atılır.
+    fun command(host: String, token: String, fingerprint: String, line: String): JSONObject {
+        val socket = connect(host, PinnedTrustManager(fingerprint))
+        socket.use { open ->
+            open.soTimeout = COMMAND_READ_TIMEOUT_MS
+            open.outputStream.write(Links.hello(COMMAND_KIND, COMMAND_VERSION, token))
+            open.outputStream.write((line + "\n").toByteArray(Charsets.UTF_8))
+            open.outputStream.flush()
+            val reply = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(BUFFER_BYTES)
+            while (true) {
+                val read = open.inputStream.read(buffer)
+                if (read < 0) break
+                reply.write(buffer, 0, read)
+                if (reply.size() > MAX_COMMAND_REPLY) throw IOException("Köprü TV'nin cevabı çok uzun")
+                if (buffer[read - 1] == '\n'.code.toByte()) break
+            }
+            if (reply.size() == 0) throw OutdatedException()
+            return try {
+                JSONObject(reply.toString(Charsets.UTF_8.name()))
+            } catch (e: JSONException) {
+                throw IOException("Köprü TV'nin cevabı okunamadı", e)
+            }
+        }
+    }
+
+    // Televizyondaki Köprü TV bu özelliği bilmiyor (1.1 ve öncesi).
+    class OutdatedException : IOException("Köprü TV eski")
 
     // Köprü TV'ye hiç ulaşılamadı (kurulu değil, kapalı ya da TV kapalı).
     class UnreachableException(cause: IOException) : IOException("Köprü TV'ye ulaşılamadı", cause)

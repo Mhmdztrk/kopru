@@ -11,6 +11,14 @@
     <string name="share_stop">Paylaşımı durdur</string>
     <string name="share_note">Netflix gibi korumalı yayınlar telefonda ve bilgisayarda siyah görünür. Kumanda yine çalışır.</string>
 
+    <string name="pointer_title">Telefondan fare</string>
+    <string name="pointer_on">Açık. Telefondaki Köprü\'de Televizyon > Fare ile imleci gezdirebilirsiniz.</string>
+    <string name="pointer_off">Kapalı. Telefondan fare gibi yönetmek için Erişilebilirlik ayarında Köprü TV\'yi açın.</string>
+    <string name="pointer_settings">Erişilebilirlik ayarını aç</string>
+    <string name="pointer_note">Köprü TV bu izinle sadece imleç çizer ve dokunur; ekrandaki içeriği okumaz, kaydetmez.</string>
+    <string name="pointer_label">Köprü TV: telefondan fare</string>
+    <string name="pointer_description">Telefondaki Köprü uygulamasından televizyonda imleç gezdirir ve dokunur. Ekrandaki içeriği okumaz, kaydetmez, hiçbir yere göndermez.</string>
+
     <string name="pair_title">Eşleşme</string>
     <string name="pair_easy">Telefonda ya da bilgisayarda Köprü\'nün Televizyon bölümünde Köprü TV ile eşleş\'e dokunun. Burada bir onay çıkar, İzin ver\'e basmanız yeter.</string>
     <string name="pair_code">%1$s %2$s</string>

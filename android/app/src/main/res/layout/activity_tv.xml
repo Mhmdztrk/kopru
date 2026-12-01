@@ -235,8 +235,80 @@
                         app:icon="@drawable/ic_settings" />
                 </LinearLayout>
 
+                <!-- Yön tuşlarıyla ya da fare gibi (Köprü TV'de imleç) yönetme. Seçim hatırlanır. -->
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/tv_mode"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="12dp"
+                    app:selectionRequired="true"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_mode_keys"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/tv_mode_keys" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_mode_mouse"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/tv_mode_mouse" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                <!-- Fare: tek parmak imleç, dokunma tıklama, basılı tutma uzun basma, iki parmak kaydırma, iki parmakla
+                     dokunma geri. Köprü TV'nin TPTR bağlantısıyla gider (bkz. TvPointer). -->
+                <LinearLayout
+                    android:id="@+id/tv_mouse"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tv_mouse_status"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:accessibilityLiveRegion="polite"
+                        android:textAppearance="?attr/textAppearanceBodyMedium"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/tv_mouse_action"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:visibility="gone" />
+
+                    <FrameLayout
+                        android:id="@+id/tv_touchpad"
+                        android:layout_width="match_parent"
+                        android:layout_height="280dp"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_touchpad"
+                        android:contentDescription="@string/tv_touchpad">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="center"
+                            android:gravity="center"
+                            android:padding="16dp"
+                            android:text="@string/tv_touchpad_hint"
+                            android:textAppearance="?attr/textAppearanceBodyMedium"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+                    </FrameLayout>
+                </LinearLayout>
+
                 <!-- Yön tuşları ve Tamam. Basılı tutulan yön tuşu tekrarlar. -->
                 <FrameLayout
+                    android:id="@+id/tv_dpad"
                     android:layout_width="264dp"
                     android:layout_height="264dp"
                     android:layout_gravity="center_horizontal"
@@ -411,6 +483,8 @@
                         android:text="Netflix"
                         tools:ignore="HardcodedText" />
                 </LinearLayout>
+
+                <include layout="@layout/include_tv_extras" />
             </LinearLayout>
         </LinearLayout>
     </ScrollView>

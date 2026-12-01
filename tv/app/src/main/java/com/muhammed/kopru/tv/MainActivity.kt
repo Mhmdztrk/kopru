@@ -2,7 +2,6 @@ package com.muhammed.kopru.tv
 
 import android.app.Activity
 import android.content.Intent
-import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Bundle
 import android.text.format.DateFormat
@@ -11,7 +10,6 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import java.net.Inet4Address
 import java.util.Date
 
 // Köprü TV'nin tek ekranı: paylaşımın durumu, eşleşme kodu, televizyonun ağ adresi ve eşleşen cihazlar.
@@ -28,6 +26,7 @@ class MainActivity : Activity() {
     private lateinit var requestCode: TextView
     private lateinit var requestAccept: Button
     private lateinit var pairPanel: View
+    private lateinit var pointerStatus: TextView
     private var shownRequest: TvState.Request? = null
     private val refresh = Runnable { render() }
 
@@ -45,6 +44,8 @@ class MainActivity : Activity() {
         requestCode = findViewById(R.id.request_code)
         requestAccept = findViewById(R.id.request_accept)
         pairPanel = findViewById(R.id.pair_panel)
+        pointerStatus = findViewById(R.id.pointer_status)
+        findViewById<Button>(R.id.pointer_button).setOnClickListener { LinkActivity.openAccessibilitySettings(this) }
         requestAccept.setOnClickListener { TvState.request?.answer(true) }
         findViewById<Button>(R.id.request_reject).setOnClickListener { TvState.request?.answer(false) }
         shareButton.setOnClickListener {
@@ -79,8 +80,9 @@ class MainActivity : Activity() {
         shareButton.setText(if (TvState.sharing) R.string.share_stop else R.string.share_start)
         val code = Pairings.code
         pairCode.text = getString(R.string.pair_code, code.substring(0, 3), code.substring(3))
-        address.text = localAddress()?.let { getString(R.string.address, it) } ?: getString(R.string.address_unknown)
+        address.text = TvCommands.localAddress(this)?.let { getString(R.string.address, it) } ?: getString(R.string.address_unknown)
         serverError.visibility = if (TvState.serverFailed) View.VISIBLE else View.GONE
+        pointerStatus.setText(if (PointerService.isOn) R.string.pointer_on else R.string.pointer_off)
         renderRequest()
         renderDevices()
     }
@@ -131,13 +133,6 @@ class MainActivity : Activity() {
         text = value
         textSize = if (secondary) 14f else 18f
         setTextColor(getColor(if (secondary) R.color.on_surface_variant else R.color.on_surface))
-    }
-
-    private fun localAddress(): String? {
-        val manager = getSystemService(ConnectivityManager::class.java) ?: return null
-        val properties = manager.getLinkProperties(manager.activeNetwork) ?: return null
-        return properties.linkAddresses.map { it.address }
-            .firstOrNull { it is Inet4Address && !it.isLoopbackAddress }?.hostAddress
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()

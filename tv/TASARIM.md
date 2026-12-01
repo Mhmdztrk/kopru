@@ -101,6 +101,35 @@ Answer: `1` + u8 length + token (accepted), `4` (rejected or 2 minutes passed), 
 If the client closes the connection the request disappears from the TV screen. Köprü TV 1.0 closes without a reply:
 clients then fall back to `TPAR` (ask for the code). Clients send `koprutv://pair` first so the main screen is open.
 
+**Pointer ("telefondan fare") — kind `TPTR` (Köprü TV 1.2, phone 4.32):** int32 = 1, token = the saved token.
+Köprü TV draws a cursor and taps through its accessibility service `PointerService` (the user enables it once in the
+TV's Accessibility settings; `koprutv://pointer` opens that screen). The TV first writes one status byte:
+`1` ready, `2` accessibility service off, `3` unknown token (after 2 and 3 it closes). Köprü TV 1.1 closes without a
+byte. Then the client writes `[type u8][payload]`, numbers little endian, no replies:
+- 0 keepalive (client sends one every 20 s when idle; the TV drops a connection silent for 60 s)
+- 1 move: i16 dx, i16 dy in quarter-dp units (TV px = units / 4 × TV density × 2)
+- 2 click at the cursor, 3 long press at the cursor, 5 global back
+- 4 scroll: i16 dx, i16 dy notches in finger direction (content follows the finger); one notch swipes 1/6 of the
+  TV screen's short side from the cursor
+- 7 tap at: u16 x, u16 y, 0..65535 across the whole TV screen (used when tapping the screen view)
+The cursor appears at the centre on first use and hides after 4 s without commands. If the service is turned off the
+TV closes the connection; the client reconnects and sees `2`.
+
+**Commands — kind `TCMD` (Köprü TV 1.2, phone 4.32):** int32 = 1, token = the saved token. The client writes one
+command line, Köprü TV answers one JSON line and closes (`{"error": "...", "unknown": true}` for an unknown token,
+`{"error": "..."}` on failure). Köprü TV 1.1 closes without answering.
+- `apps` → `{"ok":true, "apps":[{"package","name","wide","image"}], "canOpen"}`: launcher apps (leanback first),
+  `image` = base64 PNG (banner 240×135 when `wide`, else icon 96×96).
+- `open <package>` → starts the app; only allowed while the accessibility service is on (Android blocks background
+  starts otherwise). Clients prefer `koprutv://app/<package>` through the remote, which always works.
+- `info` → name, model, android, address, uptime (ms), storageFree/Total, memoryFree/Total, width/height (panel),
+  app (Köprü TV version), pointer, sharing.
+- `volume` / `volume <n>` → `{"level","max","muted","fixed"}` of the media stream (set with the TV's own volume UI).
+- `action <recents|notifications|quick-settings|power|screenshot>` → accessibility global action (needs the service).
+
+More app links: `koprutv://app/<package>` opens an app, `koprutv://settings/<wifi|bluetooth|sound|display|apps|storage|date|accessibility|all>`
+opens a settings screen (falls back to the main Settings).
+
 **Screen — kind `TSCR`:** int32 = 3 (stream version), token = the saved token. Bad or unknown token → TV closes the
 socket without a reply (client says "Eşleşme geçersiz, Köprü TV ile yeniden eşleşin").
 Good token → TV writes `KSC3`, then KSC3 messages `[type u8][len i32 LE][payload]`, exactly as the PC's

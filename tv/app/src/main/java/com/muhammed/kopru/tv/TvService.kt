@@ -10,7 +10,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import org.json.JSONObject
 import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.IOException
 import java.net.ServerSocket
@@ -23,7 +25,8 @@ import kotlin.concurrent.thread
 // izni verilmişse televizyon ekranını yakalar. Televizyon açılınca ve uygulama açılınca başlar.
 // Bağlantının ilk baytları bilgisayardaki LinkProtocol ile aynı düzende bir selamdır:
 // [4 harf tür][int32][1 bayt uzunluk][anahtar]. "TPAR" eşleşme ister (anahtar yerine ekrandaki kod gelir),
-// "TSCR" ekranı ister (eşleşmede verilen anahtarla). Tanınmayan bağlantı cevapsız kapatılır.
+// "TAPR" ekranda onayla eşleşme ister, "TSCR" ekranı, "TPTR" telefondan fareyi ister (son ikisi eşleşmede verilen
+// anahtarla). Tanınmayan bağlantı cevapsız kapatılır.
 class TvService : Service() {
     private lateinit var capture: ScreenCapture
     private val connections = AtomicInteger()
@@ -164,6 +167,8 @@ class TvService : Service() {
                 when (kind) {
                     PAIR -> pair(socket, input, token)
                     APPROVE -> approve(socket, input, token)
+                    POINTER -> if (number >= POINTER_VERSION) pointer(socket, input, token)
+                    COMMAND -> command(socket, input, token)
                     SCREEN -> if (number >= SCREEN_VERSION && Pairings.isKnown(this, token)) {
                         socket.soTimeout = 0
                         ScreenSession(this, socket, input, capture, token).run()
@@ -234,6 +239,65 @@ class TvService : Service() {
         }
     }
 
+    // Telefondan fare (TPTR). Önce 1 bayt durum: 1 hazır, 2 erişilebilirlik hizmeti kapalı, 3 anahtar tanınmadı
+    // (2 ve 3'ten sonra kapanır).
+    // Sonra telefonun komutları gelir: [tür][yük], sayılar little endian. Telefon boşta da 20 saniyede bir 0 yollar;
+    // bir dakika ses gelmezse bağlantı ölü sayılır. Hizmet bu arada kapatılırsa bağlantı kapanır, telefon yeniden
+    // bağlanınca 2'yi görür.
+    private fun pointer(socket: Socket, input: DataInputStream, token: String) {
+        val output = socket.getOutputStream()
+        // Tanınmayan anahtar: telefon yeniden eşleşmesi gerektiğini bilsin diye 3 yazılır, başka bir şey verilmez.
+        if (!Pairings.isKnown(this, token)) {
+            output.write(POINTER_UNKNOWN)
+            output.flush()
+            return
+        }
+        if (!PointerService.isOn) {
+            output.write(POINTER_OFF)
+            output.flush()
+            return
+        }
+        output.write(POINTER_READY)
+        output.flush()
+        socket.soTimeout = POINTER_IDLE_MS
+        fun short() = java.lang.Short.reverseBytes(input.readShort()).toInt()
+        fun unsignedShort() = short() and 0xFFFF
+        while (true) {
+            val applied = when (input.read()) {
+                -1 -> return
+                POINTER_KEEPALIVE -> true
+                POINTER_MOVE -> PointerService.move(short(), short())
+                POINTER_CLICK -> PointerService.click()
+                POINTER_LONG_PRESS -> PointerService.longPress()
+                POINTER_SCROLL -> PointerService.scroll(short(), short())
+                POINTER_BACK -> PointerService.back()
+                POINTER_TAP_AT -> PointerService.tapAt(unsignedShort(), unsignedShort())
+                else -> return
+            }
+            if (!applied) return
+        }
+    }
+
+    // Tek seferlik komut (TCMD): bir satır gelir, bir satır JSON gider (bkz. TvCommands). Anahtar tanınmazsa
+    // {"error":..., "unknown":true} döner, telefon yeniden eşleşmesi gerektiğini anlar.
+    private fun command(socket: Socket, input: DataInputStream, token: String) {
+        val output = socket.getOutputStream()
+        val answer = if (!Pairings.isKnown(this, token)) {
+            JSONObject().put("error", "Köprü TV bu cihazı tanımadı. Yeniden eşleşin.").put("unknown", true)
+        } else {
+            val line = ByteArrayOutputStream()
+            while (true) {
+                val value = input.read()
+                if (value < 0 || value == '\n'.code) break
+                if (line.size() >= COMMAND_LIMIT) return
+                line.write(value)
+            }
+            TvCommands.answer(this, line.toString(Charsets.UTF_8.name()))
+        }
+        output.write((answer.toString() + "\n").toByteArray(Charsets.UTF_8))
+        output.flush()
+    }
+
     companion object {
         const val PORT = 8775
         private const val PAIR = "TPAR"
@@ -242,6 +306,21 @@ class TvService : Service() {
         private const val STATUS_BUSY = 5
         private const val APPROVE_TIMEOUT_MS = 2 * 60_000L
         private const val GONE_CHECK_MS = 300
+        private const val COMMAND = "TCMD"
+        private const val COMMAND_LIMIT = 512
+        private const val POINTER = "TPTR"
+        private const val POINTER_VERSION = 1
+        private const val POINTER_READY = 1
+        private const val POINTER_OFF = 2
+        private const val POINTER_UNKNOWN = 3
+        private const val POINTER_IDLE_MS = 60_000
+        private const val POINTER_KEEPALIVE = 0
+        private const val POINTER_MOVE = 1
+        private const val POINTER_CLICK = 2
+        private const val POINTER_LONG_PRESS = 3
+        private const val POINTER_SCROLL = 4
+        private const val POINTER_BACK = 5
+        private const val POINTER_TAP_AT = 7
         private const val SCREEN = "TSCR"
         private const val SCREEN_VERSION = 3
         private const val CHANNEL = "kopru-tv"
