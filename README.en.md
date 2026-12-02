@@ -28,6 +28,17 @@ certificate exchanged during pairing. No accounts, no ads, no tracking: data onl
 
 ## Screenshots
 
+**Phone:** Connection, Microphone, Remote and Share tabs
+
+<p align="center">
+  <img src="docs/ekranlar/telefon-baglanti.png" width="23%" alt="Phone: Connection tab, connected to the PC">
+  <img src="docs/ekranlar/telefon-mikrofon.png" width="23%" alt="Phone: Microphone tab">
+  <img src="docs/ekranlar/telefon-kumanda.png" width="23%" alt="Phone: Remote tab">
+  <img src="docs/ekranlar/telefon-paylas.png" width="23%" alt="Phone: Share tab">
+</p>
+
+**Windows program:** Microphone, Phone and mouse sharing between PCs
+
 <p align="center">
   <img src="docs/ekranlar/bilgisayar-mikrofon.png" width="32%" alt="Windows program: Microphone page">
   <img src="docs/ekranlar/bilgisayar-telefon.png" width="32%" alt="Windows program: Phone page">

@@ -27,6 +27,17 @@ alınan sertifikaya sabitlenir. Hesap, reklam ve takip yok; veriler sadece eşle
 
 ## Ekran görüntüleri
 
+**Telefon:** Bağlantı, Mikrofon, Kumanda ve Paylaş sekmeleri
+
+<p align="center">
+  <img src="docs/ekranlar/telefon-baglanti.png" width="23%" alt="Telefon: Bağlantı sekmesi, bilgisayara bağlı">
+  <img src="docs/ekranlar/telefon-mikrofon.png" width="23%" alt="Telefon: Mikrofon sekmesi">
+  <img src="docs/ekranlar/telefon-kumanda.png" width="23%" alt="Telefon: Kumanda sekmesi">
+  <img src="docs/ekranlar/telefon-paylas.png" width="23%" alt="Telefon: Paylaş sekmesi">
+</p>
+
+**Windows programı:** Mikrofon, Telefon ve bilgisayarlar arası fare geçişi
+
 <p align="center">
   <img src="docs/ekranlar/bilgisayar-mikrofon.png" width="32%" alt="Windows programı: Mikrofon sayfası">
   <img src="docs/ekranlar/bilgisayar-telefon.png" width="32%" alt="Windows programı: Telefon sayfası">
