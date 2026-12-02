@@ -23,6 +23,14 @@
         <item name="android:windowLightNavigationBar">@bool/light_system_bars</item>
     </style>
 
+    <!-- Sadece bir soru penceresi gösteren ekranlar (Paylaş menüsü): arkadaki uygulama görünür kalır. -->
+    <style name="Translucent" parent="AppTheme">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+
     <style name="Card" parent="Widget.Material3.CardView.Filled">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>

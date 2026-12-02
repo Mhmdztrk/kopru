@@ -68,6 +68,7 @@ static class Program
                 PeerScreen = dryRun,
                 PeerManage = dryRun,
                 PeerDiscovery = dryRun,
+                PeerClipboardSync = dryRun,
             };
             var saved = AppSettings.Load();
             Folders.Load(saved);
@@ -75,6 +76,8 @@ static class Program
             server.RemoteHost = saved.RemoteHost;
             server.RemoteAccess = saved.RemoteAccess;
             server.ComputerNotifications.ReadWindows = !dryRun;
+            // Pencere yok, yeni Bluetooth cihazı için sorulamaz: sadece daha önce izin verilenler bağlanır.
+            server.Bluetooth.SetAllowed(saved.BluetoothDevices.Select(entry => entry.Address));
             // Pencere yok, onay sorulamaz: ağda görünür olunmaz. Denemede (--accept-phone) istekler kendiliğinden kabul edilir.
             if (dryRun && args.Contains("--accept-phone"))
             {
@@ -124,7 +127,8 @@ static class Program
                 return;
             _ = Task.Run(async () =>
             {
-                var failure = await server.Peers.RequestPairAsync(found[0], Task.FromResult(true), () => Console.WriteLine("Eşleşme kabul edildi"), CancellationToken.None);
+                var failure = await server.Peers.RequestPairAsync(
+                    found[0], number => Console.WriteLine($"Sayı: {number}"), Task.FromResult(true), () => Console.WriteLine("Eşleşme kabul edildi"), CancellationToken.None);
                 Console.WriteLine(failure == null ? $"Eşleşme: tamam, {server.Peers.Computers.Count} bilgisayar" : $"Eşleşme: {failure}");
             });
         };
@@ -234,6 +238,7 @@ static class Program
                 PeerScreen = settings.PeerScreen,
                 PeerManage = settings.PeerManage,
                 PeerDiscovery = settings.PeerDiscovery,
+                PeerClipboardSync = settings.PeerClipboardSync,
             };
             server = new MicServer(host, port, device, wavPath, voice, control, permissions, micBluetooth: !dryRun, dryRun)
             {

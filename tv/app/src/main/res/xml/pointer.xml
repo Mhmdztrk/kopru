@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Telefondan fare: imleç çizer ve dokunma hareketi yapar. Olay dinlemez, ekrandaki içeriği okumaz. -->
+<!-- Telefondan fare: imleç çizer ve dokunma hareketi yapar. Hiçbir olay dinlemez, ekrandaki içeriği okumaz. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:canPerformGestures="true"
-    android:description="@string/pointer_description"
-    android:notificationTimeout="100" />
+    android:description="@string/pointer_description" />

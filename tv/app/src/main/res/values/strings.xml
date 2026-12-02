@@ -20,14 +20,14 @@
     <string name="pointer_description">Telefondaki Köprü uygulamasından televizyonda imleç gezdirir ve dokunur. Ekrandaki içeriği okumaz, kaydetmez, hiçbir yere göndermez.</string>
 
     <string name="pair_title">Eşleşme</string>
-    <string name="pair_easy">Telefonda ya da bilgisayarda Köprü\'nün Televizyon bölümünde Köprü TV ile eşleş\'e dokunun. Burada bir onay çıkar, İzin ver\'e basmanız yeter.</string>
-    <string name="pair_code">%1$s %2$s</string>
-    <string name="request_title">Bağlantı isteği</string>
-    <string name="request_text">%1$s bu televizyonun ekranını görmek istiyor.</string>
-    <string name="request_hint">Telefonda ya da bilgisayarda da aynı sayı görünmeli. İsteği siz göndermediyseniz reddedin.</string>
+    <string name="pair_easy">Telefonda ya da bilgisayarda Köprü\'nün Televizyon bölümünde \'Köprü TV ile eşleş\'e dokunun; burada onay çıkar.</string>
+    <string name="request_title">Eşleşme isteği</string>
+    <string name="request_text">%1$s bu televizyonun ekranını görmek ve onu yönetmek istiyor.</string>
+    <string name="request_address">İsteğin geldiği IP adresi: %1$s</string>
+    <string name="request_same_name">Bu adla eşleşmiş bir cihaz zaten var. Aynı cihaz değilse reddedin.</string>
+    <string name="request_hint">Telefonda ya da bilgisayarda da aynı sayı görünmeli. İsteği siz göndermediyseniz reddedin. İzin ver\'e kumandayla basın.</string>
     <string name="request_accept">İzin ver</string>
     <string name="request_reject">Reddet</string>
-    <string name="pair_hint">Kod isterse (eski Köprü sürümleri) bu kodu girin.</string>
     <string name="address">Bu televizyonun ağ adresi: %1$s</string>
     <string name="address_unknown">Bu televizyon ağa bağlı değil.</string>
 
@@ -35,6 +35,9 @@
     <string name="devices_none">Henüz eşleşen cihaz yok.</string>
     <string name="device_paired">%1$s tarihinde eşleşti</string>
     <string name="device_remove">Kaldır</string>
+
+    <string name="use_control">%1$s bu televizyonu yönetiyor</string>
+    <string name="use_watch">%1$s bu televizyonun ekranını izliyor</string>
 
     <string name="server_failed">Bağlantı noktası açılamadı. Televizyonu yeniden başlatmayı deneyin.</string>
     <string name="notification_channel">Köprü TV</string>

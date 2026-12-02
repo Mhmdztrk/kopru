@@ -7,24 +7,23 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 // Televizyondaki Köprü TV uygulamasıyla bağlantı (bkz. tv/TASARIM.md, 2. bölüm). Köprü TV televizyonun ekranını
-// bilgisayardaki ekran akışıyla aynı biçimde (KSC3) gönderir. Bir kez eşleşilir: Köprü TV ekranındaki 6 haneli kod
-// girilir, karşılığında bir anahtar alınır ve televizyonun sertifikasının parmak izi saklanır. Sonraki bağlantılarda
-// sertifika bu parmak iziyle doğrulanır.
+// bilgisayardaki ekran akışıyla aynı biçimde (KSC3) gönderir. Bir kez eşleşilir (TAP2, bkz. docs/eslesme.md): iki
+// ekranda aynı sayı görünür, televizyonda kumandayla, burada "Sayılar aynı" ile onaylanır; karşılığında bir anahtar
+// alınır ve televizyonun sertifikasının parmak izi saklanır. Sonraki bağlantılarda sertifika bu parmak iziyle doğrulanır.
 static class KopruTv
 {
     public const int Port = 8775;
     public const string OpenLink = "koprutv://open";
     public const string ShareLink = "koprutv://share";
     public const string PairLink = "koprutv://pair";
-    const string PairKind = "TPAR";
     const string ScreenKind = "TSCR";
-    const int PairVersion = 1;
+    const string ApproveKind = "TAP2";
+    const int ApproveVersion = 1;
     const byte PairOk = 1;
-    const byte PairWrongCode = 2;
-    const byte PairLocked = 3;
     const byte PairRejected = 4;
     const byte PairBusy = 5;
-    const string ApproveKind = "TAPR";
+    const byte PairNonce = 6;
+    const byte PairClosed = 7;
     const string PointerKind = "TPTR";
     const int PointerVersion = 1;
     const byte PointerReady = 1;
@@ -35,67 +34,19 @@ static class KopruTv
 
     public sealed record Paired(string Token, string Fingerprint);
 
-    // Başarılıysa anahtar ve parmak izi, değilse kullanıcıya gösterilecek açıklama döner.
-    public static async Task<(Paired? Result, string? Error)> PairAsync(string host, string code, CancellationToken cancel)
-    {
-        code = code.Trim();
-        if (code.Length != 6 || !code.All(char.IsAsciiDigit))
-            return (null, "Kod 6 rakamdan oluşur. Televizyonda Köprü TV'nin ekranındaki kodu yazın.");
-        string? fingerprint = null;
-        try
-        {
-            await using var stream = await ConnectAsync(host, certificate =>
-            {
-                fingerprint = Pairing.Fingerprint(certificate);
-                return true;
-            }, cancel);
-            await stream.WriteAsync(Hello(PairKind, PairVersion, code), cancel);
-            var name = Encoding.UTF8.GetBytes(Environment.MachineName);
-            if (name.Length > 64)
-                name = name[..64];
-            await stream.WriteAsync(new[] { (byte)name.Length }.Concat(name).ToArray(), cancel);
-            await stream.FlushAsync(cancel);
+    public const string OutdatedMessage = "Köprü TV güncel değil, televizyonda güncelleyin.";
 
-            var status = new byte[1];
-            await stream.ReadExactlyAsync(status, cancel);
-            switch (status[0])
-            {
-                case PairOk:
-                    var length = new byte[1];
-                    await stream.ReadExactlyAsync(length, cancel);
-                    var token = new byte[length[0]];
-                    await stream.ReadExactlyAsync(token, cancel);
-                    return fingerprint == null
-                        ? (null, "Köprü TV'nin kimliği okunamadı. Yeniden deneyin.")
-                        : (new Paired(Encoding.ASCII.GetString(token), fingerprint), null);
-                case PairWrongCode:
-                    return (null, "Kod yanlış. Televizyonda Köprü TV'nin ekranındaki 6 haneli kodu yazın.");
-                case PairLocked:
-                    return (null, "Çok fazla yanlış deneme oldu, televizyonda yeni bir kod çıktı. Onu yazın.");
-                default:
-                    return (null, "Köprü TV beklenmeyen bir yanıt verdi. Uygulamayı güncelleyip yeniden deneyin.");
-            }
-        }
-        catch (Exception e) when (e is SocketException || (e is OperationCanceledException && !cancel.IsCancellationRequested))
-        {
-            return (null, "Köprü TV'ye ulaşılamadı. Televizyonda Köprü TV kurulu ve açık mı?");
-        }
-        catch (Exception e) when (LinkProtocol.IsDisconnect(e) || e is AuthenticationException)
-        {
-            if (cancel.IsCancellationRequested)
-                throw;
-            return (null, "Köprü TV ile bağlantı koptu. Yeniden deneyin.");
-        }
-    }
-
-    // Kod yazmadan eşleşme: Köprü TV ekranında "İzin ver / Reddet" çıkar. Bağlantı kurulunca showCode, iki ekranda
-    // görünmesi gereken sayıyla çağrılır (televizyonun sertifikasından ve bu isteğin rastgele değerinden hesaplanır).
-    // Outdated: televizyondaki Köprü TV bunu bilmiyor (1.0), kodla eşleşilmeli.
-    public static async Task<(Paired? Result, string? Error, bool Outdated)> RequestApprovalAsync(
-        string host, Action<string> showCode, CancellationToken cancel)
+    // Kod yazmadan eşleşme (TAP2): Köprü TV ekranında sayıyla "İzin ver / Reddet" çıkar. Sıra: bu bilgisayar kendi
+    // rastgele değerinin özetini yollar, Köprü TV kendi değerini gönderir, bu bilgisayar kendi değerini açar; iki
+    // ekrandaki sayı televizyonun sertifikasından ve iki değerden hesaplanır. showNumber o sayıyla çağrılır. confirmed:
+    // kullanıcı burada "Sayılar aynı" deyince true olur; Köprü TV kabul etse de o demeden eşleşme kaydedilmez.
+    // Unreachable: Köprü TV'ye hiç bağlanılamadı (henüz açılıyor olabilir).
+    public static async Task<(Paired? Result, string? Error, bool Unreachable)> RequestApprovalAsync(
+        string host, Action<string> showNumber, Task<bool> confirmed, CancellationToken cancel)
     {
         string? fingerprint = null;
-        var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var clientNonce = PairCode.NewNonce();
+        var answered = false;
         try
         {
             await using var stream = await ConnectAsync(host, certificate =>
@@ -105,44 +56,72 @@ static class KopruTv
             }, cancel);
             if (fingerprint == null)
                 return (null, "Köprü TV'nin kimliği okunamadı. Yeniden deneyin.", false);
-            showCode(ComputerPeers.VerificationCode(fingerprint, nonce));
 
-            await stream.WriteAsync(Hello(ApproveKind, PairVersion, nonce), cancel);
-            var name = Encoding.UTF8.GetBytes(Environment.MachineName);
-            if (name.Length > 64)
-                name = name[..64];
-            await stream.WriteAsync(new[] { (byte)name.Length }.Concat(name).ToArray(), cancel);
+            await stream.WriteAsync(Hello(ApproveKind, ApproveVersion, PairCode.Commit(clientNonce)), cancel);
+            await stream.WriteAsync(Short(Encoding.UTF8.GetBytes(PairCode.CleanName(Environment.MachineName))), cancel);
             await stream.FlushAsync(cancel);
 
+            // Eski Köprü TV bu isteği tanımaz, cevap vermeden kapatır.
             var status = new byte[1];
             if (await stream.ReadAsync(status, cancel) == 0)
-                return (null, null, true);
+                return (null, OutdatedMessage, false);
+            answered = true;
+            switch (status[0])
+            {
+                case PairNonce:
+                    break;
+                case PairBusy:
+                    return (null, "Köprü TV başka bir isteği bekliyor ya da az önce bir istek reddedildi. Biraz sonra yeniden deneyin.", false);
+                case PairClosed:
+                    return (null, "Köprü TV'de eşleşme kapalı. Televizyonda Köprü TV'yi açın, ana ekranı açıkken yeniden deneyin.", false);
+                default:
+                    return (null, "Köprü TV beklenmeyen bir yanıt verdi. Uygulamayı güncelleyip yeniden deneyin.", false);
+            }
+
+            var serverNonce = Encoding.ASCII.GetString(await ReadShortAsync(stream, cancel));
+            if (!PairCode.IsNonce(serverNonce))
+                return (null, "Köprü TV beklenmeyen bir yanıt verdi. Uygulamayı güncelleyip yeniden deneyin.", false);
+            await stream.WriteAsync(Short(Encoding.ASCII.GetBytes(clientNonce)), cancel);
+            await stream.FlushAsync(cancel);
+            showNumber(PairCode.Number(fingerprint, "", clientNonce, serverNonce));
+
+            if (await stream.ReadAsync(status, cancel) == 0)
+                return (null, "Köprü TV bağlantıyı kapattı. Yeniden deneyin.", false);
             switch (status[0])
             {
                 case PairOk:
-                    var length = new byte[1];
-                    await stream.ReadExactlyAsync(length, cancel);
-                    var token = new byte[length[0]];
-                    await stream.ReadExactlyAsync(token, cancel);
-                    return (new Paired(Encoding.ASCII.GetString(token), fingerprint), null, false);
+                    var token = Encoding.ASCII.GetString(await ReadShortAsync(stream, cancel));
+                    if (!await confirmed.WaitAsync(cancel))
+                        return (null, "İptal edildi.", false);
+                    return (new Paired(token, fingerprint), null, false);
                 case PairRejected:
-                    return (null, "İstek televizyonda reddedildi ya da süre doldu.", false);
-                case PairBusy:
-                    return (null, "Köprü TV başka bir isteği bekliyor. Biraz sonra yeniden deneyin.", false);
+                    return (null, "İstek televizyonda reddedildi ya da süresi doldu.", false);
                 default:
                     return (null, "Köprü TV beklenmeyen bir yanıt verdi. Uygulamayı güncelleyip yeniden deneyin.", false);
             }
         }
         catch (Exception e) when (e is SocketException || (e is OperationCanceledException && !cancel.IsCancellationRequested))
         {
-            return (null, "Köprü TV'ye ulaşılamadı. Televizyonda Köprü TV kurulu ve açık mı?", false);
+            return (null, "Köprü TV'ye ulaşılamadı. Televizyonda Köprü TV kurulu ve açık mı?", true);
         }
         catch (Exception e) when (LinkProtocol.IsDisconnect(e) || e is AuthenticationException)
         {
             if (cancel.IsCancellationRequested)
                 throw;
-            return (null, "Köprü TV ile bağlantı koptu. Yeniden deneyin.", false);
+            return (null, answered ? "Köprü TV ile bağlantı koptu. Yeniden deneyin." : OutdatedMessage, false);
         }
+    }
+
+    // [u8 uzunluk][baytlar]
+    static byte[] Short(byte[] bytes) => [(byte)Math.Min(bytes.Length, byte.MaxValue), .. bytes.AsSpan(0, Math.Min(bytes.Length, byte.MaxValue))];
+
+    static async Task<byte[]> ReadShortAsync(Stream stream, CancellationToken cancel)
+    {
+        var length = new byte[1];
+        await stream.ReadExactlyAsync(length, cancel);
+        var bytes = new byte[length[0]];
+        await stream.ReadExactlyAsync(bytes, cancel);
+        return bytes;
     }
 
     // Fare (TPTR, Köprü TV 1.2): bağlanır ve Köprü TV'nin durumunu okur. Hazırsa komut yazılacak bağlantı döner,

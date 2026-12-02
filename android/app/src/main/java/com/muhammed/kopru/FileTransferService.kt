@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.IBinder
+import android.os.StatFs
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.MediaStore
@@ -118,7 +119,7 @@ class FileTransferService : Service() {
     private data class Outcome(val text: String, val file: Uri? = null, val name: String? = null)
 
     private fun download(id: String, name: String, size: Long): Outcome {
-        val file = fetch(id, name, size) { PhoneFiles.create(this, name) }
+        val file = fetch(id, name, size, Prefs(this).downloadFolder) { PhoneFiles.create(this, name) }
         return Outcome(getString(R.string.file_received, name, folderLabel(this)), file, name)
     }
 
@@ -132,18 +133,19 @@ class FileTransferService : Service() {
         }
         val file = try {
             if (!SharedFolder.writable(this)) throw IOException(getString(R.string.folder_share_write_off))
-            fetch(id, name, size) { SharedFolder.create(this, folder, path) }
+            fetch(id, name, size, Prefs(this).linkedGrants.folder) { SharedFolder.create(this, folder, path) }
         } catch (e: IOException) {
             if (!cancelled) report(e.message ?: getString(R.string.file_failed))
             throw e
         }
         report(null)
-        return Outcome(getString(R.string.folder_share_saved, name, SharedFolder.label(this).orEmpty()), file, name)
+        val label = SharedFolder.label(Prefs(this).linkedGrants.folder).orEmpty()
+        return Outcome(getString(R.string.folder_share_saved, name, label), file, name)
     }
 
     // Bilgisayardan "get <kimlik>" ile dosyayı alır ve kaydedilen dosyanın adresini döndürür.
-    // Bilgisayar reddederse nedeni hata olarak döner.
-    private fun fetch(id: String, name: String, size: Long, create: () -> PhoneFiles.SavedFile): Uri? {
+    // Bilgisayar reddederse nedeni hata olarak döner. tree: hedef klasör (boşsa varsayılan yer), boş yer ona göre ölçülür.
+    private fun fetch(id: String, name: String, size: Long, tree: String?, create: () -> PhoneFiles.SavedFile): Uri? {
         Links.openPaired(Prefs(this), Links.FILE_STREAM).use { link ->
             this.link = link
             link.output.write("get $id\n".toByteArray(Charsets.UTF_8))
@@ -153,6 +155,8 @@ class FileTransferService : Service() {
             if (!line.startsWith("ok ")) throw IOException(reply(line) { getString(R.string.file_failed) })
 
             val length = line.substring(3).trim().toLongOrNull() ?: size
+            if (length < 0) throw IOException(getString(R.string.file_failed))
+            ensureSpace(length, tree)
             val file = create()
             val meter = Meter(name, length, outgoing = false)
             try {
@@ -162,6 +166,15 @@ class FileTransferService : Service() {
                 throw e
             }
             return file.uri
+        }
+    }
+
+    // Telefonda yer yoksa dosya hiç alınmaz: bilgisayarın bildirdiği boyut, hedef bölümdeki boş yerden en az
+    // FREE_SPACE_MARGIN az olmalı. Telefon dolup başka uygulamalar çalışamaz hale gelmesin.
+    private fun ensureSpace(length: Long, tree: String?) {
+        val free = PhoneFiles.freeBytes(this, tree)
+        if (length > free - FREE_SPACE_MARGIN) {
+            throw IOException(getString(R.string.file_no_space, size(length), size(maxOf(free, 0L))))
         }
     }
 
@@ -350,6 +363,7 @@ class FileTransferService : Service() {
         private const val RESULT_NOTIFICATION = 8
         private const val UPDATE_MS = 500L
         private const val SPEED_SAMPLE_MS = 1000L
+        private const val FREE_SPACE_MARGIN = 200L shl 20
         private val TURKISH = java.util.Locale.forLanguageTag("tr-TR")
 
         // Kullanıcıya gösterilecek klasör adı, örneğin Download/Köprü.
@@ -390,6 +404,33 @@ object PhoneFiles {
     }
 
     fun open(context: Context, name: String): OutputStream = create(context, name).output
+
+    // Hedef klasörün bulunduğu bölümdeki boş yer. tree boşsa varsayılan yer (İndirilenler, ana depolama). Bölümü
+    // bulunamayan klasörde (başka bir uygulamanın sağladığı klasör) ana depolama ölçülür.
+    fun freeBytes(context: Context, tree: String?): Long {
+        val folder = tree?.let { volumeOf(context, Uri.parse(it)) } ?: context.getExternalFilesDir(null) ?: context.filesDir
+        return try {
+            StatFs(folder.path).availableBytes
+        } catch (_: IllegalArgumentException) {
+            StatFs(context.filesDir.path).availableBytes
+        }
+    }
+
+    // Telefonun kendi depolamasındaki belge ağacının bölümü: kimlik "primary:..." ana depolama, "1234-ABCD:..." SD kart.
+    // Uygulamanın o bölümdeki kendi klasörü bulunur; aynı bölümde olduğu için boş yer aynıdır.
+    private fun volumeOf(context: Context, tree: Uri): File? {
+        if (tree.authority != EXTERNAL_STORAGE_DOCUMENTS) return null
+        val volume = try {
+            DocumentsContract.getTreeDocumentId(tree).substringBefore(':')
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        if (volume == PRIMARY_VOLUME) return context.getExternalFilesDir(null)
+        return context.getExternalFilesDirs(null).filterNotNull().firstOrNull { it.path.contains("/$volume/") }
+    }
+
+    private const val EXTERNAL_STORAGE_DOCUMENTS = "com.android.externalstorage.documents"
+    private const val PRIMARY_VOLUME = "primary"
 
     fun create(context: Context, name: String): SavedFile {
         Prefs(context).downloadFolder?.let { return createInChosenFolder(context, Uri.parse(it), name) }

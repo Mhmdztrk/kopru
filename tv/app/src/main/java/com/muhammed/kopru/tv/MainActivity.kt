@@ -1,5 +1,6 @@
 package com.muhammed.kopru.tv
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -12,47 +13,61 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import java.util.Date
 
-// Köprü TV'nin tek ekranı: paylaşımın durumu, eşleşme kodu, televizyonun ağ adresi ve eşleşen cihazlar.
-// Kumandayla gezilir; seçili düğme parlak renkle belli olur.
+// Köprü TV'nin tek ekranı: paylaşımın durumu, eşleşme, televizyonun ağ adresi ve eşleşen cihazlar.
+// Kumandayla gezilir; seçili düğme parlak renkle belli olur. Eşleşme istekleri bu ekran öndeyken kabul edilir
+// (bkz. Pairings.isOpen).
 class MainActivity : Activity() {
     private lateinit var shareStatus: TextView
     private lateinit var shareButton: Button
-    private lateinit var pairCode: TextView
     private lateinit var address: TextView
     private lateinit var serverError: TextView
     private lateinit var devices: LinearLayout
     private lateinit var requestPanel: View
     private lateinit var requestText: TextView
+    private lateinit var requestAddress: TextView
+    private lateinit var requestWarning: TextView
     private lateinit var requestCode: TextView
     private lateinit var requestAccept: Button
+    private lateinit var requestReject: Button
     private lateinit var pairPanel: View
     private lateinit var pointerStatus: TextView
     private var shownRequest: TvState.Request? = null
     private val refresh = Runnable { render() }
+    private val enableAccept = Runnable { setAcceptEnabled(true) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         shareStatus = findViewById(R.id.share_status)
         shareButton = findViewById(R.id.share_button)
-        pairCode = findViewById(R.id.pair_code)
         address = findViewById(R.id.address)
         serverError = findViewById(R.id.server_error)
         devices = findViewById(R.id.devices)
         requestPanel = findViewById(R.id.request_panel)
         requestText = findViewById(R.id.request_text)
+        requestAddress = findViewById(R.id.request_address)
+        requestWarning = findViewById(R.id.request_warning)
         requestCode = findViewById(R.id.request_code)
         requestAccept = findViewById(R.id.request_accept)
+        requestReject = findViewById(R.id.request_reject)
         pairPanel = findViewById(R.id.pair_panel)
         pointerStatus = findViewById(R.id.pointer_status)
         findViewById<Button>(R.id.pointer_button).setOnClickListener { LinkActivity.openAccessibilitySettings(this) }
-        requestAccept.setOnClickListener { TvState.request?.answer(true) }
-        findViewById<Button>(R.id.request_reject).setOnClickListener { TvState.request?.answer(false) }
+        requestAccept.setOnClickListener { answer(true) }
+        requestReject.setOnClickListener { answer(false) }
+        keysOnly(requestAccept)
+        keysOnly(requestReject)
+        // Ekrana dokunulmuş olsa da (dokunma kipinde) Reddet seçili gelebilsin.
+        requestReject.isFocusableInTouchMode = true
         shareButton.setOnClickListener {
             if (TvState.sharing) {
                 TvService.stopCapture(this)
             } else {
-                startActivity(Intent(this, LinkActivity::class.java).setData(Uri.parse("koprutv://${LinkActivity.SHARE}")))
+                startActivity(
+                    Intent(this, LinkActivity::class.java)
+                        .setData(Uri.parse("koprutv://${LinkActivity.SHARE}"))
+                        .putExtra(LinkActivity.EXTRA_FROM_SCREEN, true),
+                )
             }
         }
         TvService.start(this)
@@ -61,13 +76,44 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         TvState.listen(refresh)
+        // Bekleyen istek yeniymiş gibi gösterilir: Reddet seçili, İzin ver 2 saniye pasif.
+        shownRequest = null
         render()
-        shareButton.requestFocus()
+        if (shownRequest == null) shareButton.requestFocus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Pairings.screenOpen = true
+    }
+
+    override fun onPause() {
+        Pairings.screenOpen = false
+        super.onPause()
     }
 
     override fun onStop() {
         TvState.unlisten(refresh)
+        requestAccept.removeCallbacks(enableAccept)
         super.onStop()
+    }
+
+    // Sadece ekranda gösterilen isteği cevaplar: o sırada istek değiştiyse basış yenisine sayılmaz.
+    private fun answer(accept: Boolean) {
+        val request = shownRequest ?: return
+        if (request === TvState.request) request.answer(accept)
+    }
+
+    // Onay düğmeleri dokunmayı yok sayar, sadece kumandanın tuşlarıyla basılır: eşleşmiş bir cihaz telefondan fareyle
+    // uzaktan dokunarak yeni bir cihaza izin veremez.
+    @SuppressLint("ClickableViewAccessibility")
+    private fun keysOnly(button: Button) {
+        button.setOnTouchListener { _, _ -> true }
+    }
+
+    private fun setAcceptEnabled(enabled: Boolean) {
+        requestAccept.isEnabled = enabled
+        requestAccept.isFocusable = enabled
     }
 
     private fun render() {
@@ -78,8 +124,6 @@ class MainActivity : Activity() {
             else -> getString(R.string.share_on)
         }
         shareButton.setText(if (TvState.sharing) R.string.share_stop else R.string.share_start)
-        val code = Pairings.code
-        pairCode.text = getString(R.string.pair_code, code.substring(0, 3), code.substring(3))
         address.text = TvCommands.localAddress(this)?.let { getString(R.string.address, it) } ?: getString(R.string.address_unknown)
         serverError.visibility = if (TvState.serverFailed) View.VISIBLE else View.GONE
         pointerStatus.setText(if (PointerService.isOn) R.string.pointer_on else R.string.pointer_off)
@@ -87,18 +131,28 @@ class MainActivity : Activity() {
         renderDevices()
     }
 
-    // Bağlantı isteği gelince onay paneli kodun yerine görünür ve İzin ver seçili olur: kumandada Tamam'a basmak yeter.
+    // Eşleşme isteği gelince onay paneli eşleşme açıklamasının yerine görünür. Reddet seçili gelir; İzin ver ilk
+    // 2 saniye basılamaz, böylece o an kumandada Tamam'a basan biri yanlışlıkla izin vermez.
     private fun renderRequest() {
         val request = TvState.request
         requestPanel.visibility = if (request != null) View.VISIBLE else View.GONE
         pairPanel.visibility = if (request != null) View.GONE else View.VISIBLE
         if (request != null) {
             requestText.text = getString(R.string.request_text, request.name)
-            requestCode.text = request.code
+            requestAddress.text = getString(R.string.request_address, request.source.hostAddress)
+            requestWarning.visibility = if (request.sameName) View.VISIBLE else View.GONE
+            requestCode.text = request.number
         }
         if (request !== shownRequest) {
             shownRequest = request
-            if (request != null) requestAccept.requestFocus() else shareButton.requestFocus()
+            requestAccept.removeCallbacks(enableAccept)
+            if (request != null) {
+                setAcceptEnabled(false)
+                requestReject.requestFocus()
+                requestAccept.postDelayed(enableAccept, ACCEPT_DELAY_MS)
+            } else {
+                shareButton.requestFocus()
+            }
         }
     }
 
@@ -136,4 +190,8 @@ class MainActivity : Activity() {
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private companion object {
+        const val ACCEPT_DELAY_MS = 2000L
+    }
 }

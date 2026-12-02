@@ -120,7 +120,7 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
         extras = TvExtras(this, object : TvExtras.Host {
             override fun key(code: Int) = press(code)
             override fun launch(link: String) = remote?.launch(link) == true
-            override fun pairApp() = requestAppApproval()
+            override fun approveApp() = requestAppApproval()
             override fun notConnected() = notConnectedHint()
         })
 
@@ -198,10 +198,13 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
 
     private fun onFound(name: String, host: String) {
         found[host] = name
-        // Televizyonun adresi değiştiyse (yönlendirici yeni adres verdiyse) kayıt aynı adla düzeltilir.
-        prefs.tvs.firstOrNull { it.name == name && it.host != host && it.name != it.host }?.let { saved ->
-            if (prefs.tvs.none { it.host == host }) prefs.saveTv(saved.copy(host = host))
-        }
+        // Televizyonun adresi değiştiyse (yönlendirici yeni adres verdiyse) kayıt aynı adla düzeltilir. Ağdaki duyuruya
+        // herhangi bir cihaz aynı adı yazabilir: bu yüzden sadece sertifikası bilinen televizyonun adresi taşınır, yeni
+        // adreste de kumanda ancak aynı sertifikayla bağlanır (bkz. TvRemote).
+        prefs.tvs.firstOrNull { it.name == name && it.host != host && it.name != it.host && it.remoteFingerprint != null }
+            ?.let { saved ->
+                if (prefs.tvs.none { it.host == host }) prefs.updateTv(saved.id) { it.copy(host = host) }
+            }
         renderList()
     }
 
@@ -303,7 +306,8 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
                     status.setText(R.string.tv_pair_failed)
                     return@runOnUiThread
                 }
-                remote = TvRemote(identity, current.host, remoteListener(id)).also { it.start() }
+                remote = TvRemote(identity, current.host, remoteListener(id, current.id), pin = current.remoteFingerprint)
+                    .also { it.start() }
             }
         }
     }
@@ -319,9 +323,15 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
     private fun identity() = TvIdentity.load(File(filesDir, IDENTITY_FILE))
 
     // Kumandanın bildirimleri arka plandan gelir; televizyon değiştiyse eski oturumunkiler yok sayılır.
-    private fun remoteListener(id: Int) = object : TvRemote.Listener {
+    private fun remoteListener(id: Int, tvId: String) = object : TvRemote.Listener {
         override fun onRemoteState(state: TvRemote.State) {
             runOnUiThread { if (id == session) showRemoteState(state) }
+        }
+
+        // Sertifikası bilinmeyen (eski) kayıt: ilk başarılı bağlantıdaki sertifika saklanır, sonra sadece ona bağlanılır.
+        override fun onRemoteCertificate(fingerprint: String) {
+            val saved = prefs.updateTv(tvId) { it.copy(remoteFingerprint = fingerprint) }
+            runOnUiThread { if (saved != null && tv?.id == tvId) tv = saved }
         }
 
         override fun onRemoteInfo(info: TvRemote.Info) {
@@ -337,12 +347,14 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
 
     private fun showRemoteState(state: TvRemote.State) {
         remoteState = state
-        pairCard.visibility = if (state == TvRemote.State.NEEDS_PAIRING) View.VISIBLE else View.GONE
+        val needsPairing = state == TvRemote.State.NEEDS_PAIRING || state == TvRemote.State.CERTIFICATE_CHANGED
+        pairCard.visibility = if (needsPairing) View.VISIBLE else View.GONE
         when (state) {
             TvRemote.State.CONNECTING -> if (info == null) status.setText(R.string.tv_connecting)
             TvRemote.State.CONNECTED -> renderInfo()
             TvRemote.State.UNREACHABLE -> status.setText(R.string.tv_unreachable)
             TvRemote.State.NEEDS_PAIRING -> status.text = ""
+            TvRemote.State.CERTIFICATE_CHANGED -> status.setText(R.string.tv_certificate_changed)
         }
     }
 
@@ -445,7 +457,11 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
         val now = System.currentTimeMillis()
         if (now - lastHint < HINT_EVERY_MS) return
         lastHint = now
-        val text = if (remoteState == TvRemote.State.NEEDS_PAIRING) R.string.tv_pair_needed else R.string.tv_not_connected
+        val text = when (remoteState) {
+            TvRemote.State.NEEDS_PAIRING -> R.string.tv_pair_needed
+            TvRemote.State.CERTIFICATE_CHANGED -> R.string.tv_certificate_changed
+            else -> R.string.tv_not_connected
+        }
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
 
@@ -518,9 +534,15 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
                         status.setText(R.string.tv_pair_rejected)
                     }
                     TvPairing.Result.PAIRED -> {
+                        // Eşleşmede görülen sertifika saklanır: kumanda bundan sonra sadece bu televizyona bağlanır.
+                        val fingerprint = open.serverFingerprint
                         closePairing()
                         Toast.makeText(this, R.string.tv_paired, Toast.LENGTH_SHORT).show()
-                        tv?.let { if (started) startSession(it) }
+                        tv?.let { current ->
+                            val saved = prefs.updateTv(current.id) { it.copy(remoteFingerprint = fingerprint) } ?: current
+                            tv = saved
+                            if (started) startSession(saved)
+                        }
                     }
                 }
             }
@@ -772,80 +794,66 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
         }
     }
 
-    // Köprü TV'nin ekranında 6 haneli bir sayı görünür. Kumanda bağlıysa Köprü TV televizyonda kendiliğinden açılır.
-    private fun askAppCode(error: String?) {
-        val current = tv ?: return
-        val opened = error == null && remote?.launch(TvApp.LINK_PAIR) == true
-        val input = inputField(getString(R.string.tv_app_pair_hint), InputType.TYPE_CLASS_NUMBER)
-        input.field.filters = arrayOf(InputFilter.LengthFilter(CODE_LENGTH))
-        input.layout.error = error
-        val message = if (opened || remoteState == TvRemote.State.CONNECTED) R.string.tv_app_pair_message else R.string.tv_app_pair_message_manual
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.tv_app_pair_title)
-            .setMessage(message)
-            .setView(input.view)
-            .setPositiveButton(R.string.tv_pair_start) { _, _ -> pairApp(current, input.field.text?.toString().orEmpty().trim()) }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun pairApp(current: Tv, code: String) {
-        if (code.length != CODE_LENGTH || code.any { it !in '0'..'9' }) {
-            askAppCode(getString(R.string.tv_app_pair_wrong))
-            return
-        }
-        thread(name = "koprutv-eslesme") {
-            val result = try {
-                TvApp.pair(current.host, code, Build.MODEL)
-            } catch (_: IOException) {
-                null
-            }
-            runOnUiThread {
-                if (isFinishing) return@runOnUiThread
-                showPairResult(current, result)
-            }
-        }
-    }
-
-    // Kod yazmadan eşleşme: Köprü TV televizyonda açılır, ekranında "İzin ver / Reddet" çıkar; burada aynı sayı görünür.
-    // Televizyondaki Köprü TV eskiyse (onayı bilmiyorsa) kod sorulur.
+    // Kod yazmadan eşleşme (TAP2): Köprü TV televizyonda açılır, ekranında "İzin ver / Reddet" ve bir sayı çıkar; burada
+    // aynı sayı "Sayılar aynı" / "Vazgeç" ile sorulur. Köprü TV kabul etse de kullanıcı burada onaylamadan kaydedilmez
+    // (bkz. PairConfirm). Televizyondaki Köprü TV eskiyse güncellenmesi istenir; eski kodla eşleşmeye geçilmez.
     private fun requestAppApproval() {
         val current = tv ?: return
-        // Onay Köprü TV'nin ekranında çıkar: kumanda bağlıysa Köprü TV televizyonda kendiliğinden açılır.
+        // Köprü TV isteği sadece ana ekranı açıkken ya da bu bağlantıdan sonraki 2 dakikada kabul eder.
         val opened = remote?.launch(TvApp.LINK_PAIR) == true
-        var link: java.io.Closeable? = null
-        var cancelled = false
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.tv_app_approve_title)
-            .setMessage(R.string.tv_app_approve_connecting)
-            .setNegativeButton(R.string.link_cancel, null)
-            .create()
-        dialog.setOnDismissListener {
-            cancelled = true
-            // Bağlantı kapanınca Köprü TV'deki onay da kapanır.
-            link?.let { open -> thread(name = "koprutv-iptal") { runCatching { open.close() } } }
-        }
-        dialog.show()
+        val confirm = PairConfirm<TvApp.PairResult.Paired>(
+            this,
+            getString(R.string.tv_app_approve_title),
+            getString(R.string.tv_app_approve_connecting),
+            shown = { number ->
+                val message = getString(R.string.tv_app_approve_message, number)
+                if (opened) message else message + "\n\n" + getString(R.string.tv_app_approve_open)
+            },
+            waitingRemote = { getString(R.string.tv_app_approve_waiting_tv, it) },
+            waitingUser = { getString(R.string.tv_app_approve_waiting_user, it) },
+        ) { paired -> if (!isFinishing) savePairedApp(current, paired) }
 
         thread(name = "koprutv-onay") {
-            val result = try {
-                TvApp.requestApproval(current.host, deviceName()) { code, open ->
-                    link = open
-                    runOnUiThread {
-                        if (!isFinishing) {
-                            val message = getString(R.string.tv_app_approve_message, code)
-                            dialog.setMessage(if (opened) message else message + "\n\n" + getString(R.string.tv_app_approve_open))
-                        }
+            var result: TvApp.PairResult? = null
+            // Köprü TV kumandayla yeni açıldıysa hazır olması birkaç saniye sürebilir: o sırada yeniden denenir.
+            for (attempt in 1..(if (opened) APP_START_TRIES else 1)) {
+                if (attempt > 1) {
+                    try {
+                        Thread.sleep(APP_START_WAIT_MS)
+                    } catch (_: InterruptedException) {
+                        break
                     }
                 }
-            } catch (_: IOException) {
-                null
+                if (confirm.cancelled) break
+                var notReady = false
+                result = try {
+                    TvApp.requestApproval(current.host, deviceName(), confirm::attach) { number ->
+                        runOnUiThread { confirm.showNumber(number) }
+                    }
+                } catch (_: TvApp.UnreachableException) {
+                    notReady = true
+                    null
+                } catch (_: IOException) {
+                    null
+                }
+                if (!notReady && result != TvApp.PairResult.Closed) break
             }
             runOnUiThread {
-                if (isFinishing || cancelled) return@runOnUiThread
-                dialog.setOnDismissListener(null)
-                dialog.dismiss()
-                showPairResult(current, result)
+                if (isFinishing || confirm.cancelled) return@runOnUiThread
+                when (val outcome = result) {
+                    is TvApp.PairResult.Paired -> confirm.accepted(outcome)
+                    else -> {
+                        confirm.close()
+                        val message = when (outcome) {
+                            TvApp.PairResult.Outdated -> R.string.tv_app_outdated
+                            TvApp.PairResult.Closed -> R.string.tv_app_closed
+                            TvApp.PairResult.Rejected -> R.string.tv_app_rejected
+                            TvApp.PairResult.Busy -> R.string.tv_app_busy
+                            else -> R.string.tv_app_pair_failed
+                        }
+                        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                    }
+                }
             }
         }
     }
@@ -854,27 +862,18 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
         android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME)
             ?.takeIf { it.isNotBlank() } ?: Build.MODEL
 
-    private fun showPairResult(current: Tv, result: TvApp.PairResult?) {
-        when (result) {
-            null -> Toast.makeText(this, R.string.tv_app_pair_failed, Toast.LENGTH_LONG).show()
-            TvApp.PairResult.WrongCode -> askAppCode(getString(R.string.tv_app_pair_wrong))
-            TvApp.PairResult.Locked -> askAppCode(getString(R.string.tv_app_pair_locked))
-            TvApp.PairResult.Outdated -> askAppCode(null)
-            TvApp.PairResult.Rejected -> Toast.makeText(this, R.string.tv_app_rejected, Toast.LENGTH_LONG).show()
-            TvApp.PairResult.Busy -> Toast.makeText(this, R.string.tv_app_busy, Toast.LENGTH_LONG).show()
-            is TvApp.PairResult.Paired -> {
-                val saved = prefs.saveTv(current.copy(appToken = result.token, appFingerprint = result.fingerprint))
-                Toast.makeText(this, R.string.tv_app_paired, Toast.LENGTH_SHORT).show()
-                if (tv?.id == saved.id) {
-                    tv = saved
-                    stopFeed()
-                    screenVisible = true
-                    renderScreen()
-                    stopPointer()
-                    renderMouse()
-                    extras.bind(saved)
-                }
-            }
+    private fun savePairedApp(current: Tv, result: TvApp.PairResult.Paired) {
+        val saved = prefs.updateTv(current.id) { it.copy(appToken = result.token, appFingerprint = result.fingerprint) }
+            ?: prefs.saveTv(current.copy(appToken = result.token, appFingerprint = result.fingerprint))
+        Toast.makeText(this, R.string.tv_app_paired, Toast.LENGTH_SHORT).show()
+        if (tv?.id == saved.id) {
+            tv = saved
+            stopFeed()
+            screenVisible = true
+            renderScreen()
+            stopPointer()
+            renderMouse()
+            extras.bind(saved)
         }
     }
 
@@ -903,6 +902,8 @@ class TvActivity : AppCompatActivity(), ScreenFeed.Listener {
         const val HINT_EVERY_MS = 2500L
         const val MISSING_AFTER = 3
         const val MOVE_UNITS_PER_DP = 4f
+        const val APP_START_TRIES = 4
+        const val APP_START_WAIT_MS = 1500L
         const val SCROLL_NOTCH_DP = 28f
         const val YOUTUBE = "https://www.youtube.com"
         const val NETFLIX = "https://www.netflix.com/title"

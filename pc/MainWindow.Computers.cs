@@ -2,6 +2,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 // Ağda bulunan bir bilgisayarın satırı.
@@ -306,6 +308,11 @@ sealed partial class MainWindow
             return;
 
         var path = Path.GetFullPath(dialog.FolderName);
+        if (Elevation.Guards(path))
+        {
+            MessageBox.Show(this, Elevation.GuardedMessage, AppTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var broad = Path.GetPathRoot(path)?.TrimEnd('\\') == path.TrimEnd('\\')
@@ -419,6 +426,7 @@ sealed partial class MainWindow
     void OnPeerMouseSettingChanged(object sender, RoutedEventArgs e)
     {
         _settings.PeerClipboardSync = PeerClipboardSyncBox.IsChecked == true;
+        _server.Permissions.PeerClipboardSync = _settings.PeerClipboardSync;
         _settings.PeerSkipFullscreen = PeerSkipFullscreenBox.IsChecked == true;
         _settings.PeerKeepAwake = PeerKeepAwakeBox.IsChecked == true;
         _settings.PeerLockTogether = PeerLockTogetherBox.IsChecked == true;
@@ -539,59 +547,85 @@ sealed partial class MainWindow
 
     // Öbür bilgisayarda "Bağlantı isteği gönder"e basıldı: burada sorulur. Sayı iki ekranda da aynı olmalı.
     Task<bool> AskPairAsync(PairRequest request, CancellationToken dismissed) =>
-        Dispatcher.InvokeAsync(() =>
-        {
-            var answer = new TaskCompletionSource<bool>();
-            var window = PairWindow(
-                "Bağlantı isteği",
-                $"{request.Name} bu bilgisayara bağlanmak istiyor.",
-                request.Code,
-                "Kabul etmeden önce bu sayının öbür bilgisayarda da göründüğünü kontrol edin. İsteği siz göndermediyseniz reddedin: kabul edilen bilgisayar, izin verdiğiniz her şeyi yapabilir.",
-                out var status, out var reject, out var accept);
-            status.Text = "";
-            reject.Content = "Reddet";
-            accept.Content = "Kabul et";
-            reject.Click += (_, _) => window.Close();
-            accept.Click += (_, _) =>
-            {
-                answer.TrySetResult(true);
-                window.Close();
-            };
-            window.Closed += (_, _) => answer.TrySetResult(false);
-            dismissed.Register(() => Dispatcher.BeginInvoke(window.Close));
-            window.Show();
-            window.Activate();
-            _tray.ShowHint("Bağlantı isteği", $"{request.Name} bağlanmak istiyor.");
-            return answer.Task;
-        }).Task.Unwrap();
+        AskApprovalAsync(
+            "Bağlantı isteği",
+            $"{request.Name} bu bilgisayara bağlanmak istiyor.",
+            request.Code,
+            $"İsteğin geldiği adres: {request.Address}",
+            () => SameNameWarning(request.Name, request.Fingerprint, null),
+            "Kabul etmeden önce bu sayının öbür bilgisayarda da göründüğünü kontrol edin. İsteği siz göndermediyseniz reddedin: kabul edilen bilgisayar, izin verdiğiniz her şeyi yapabilir.",
+            "Kabul et",
+            dismissed);
 
     // Ağda bulunan telefon kod okutmadan eşleşmek istiyor (bkz. PhonePairing).
     Task<bool> AskPhonePairAsync(PhonePairRequest request, CancellationToken dismissed) =>
+        AskApprovalAsync(
+            "Telefon bağlanmak istiyor",
+            $"{request.Name} bu bilgisayara bağlanmak istiyor.",
+            request.Code,
+            $"İsteğin geldiği adres: {request.Address}",
+            () => SameNameWarning(request.Name, null, null),
+            "Telefonda da aynı sayı görünmeli. İsteği siz göndermediyseniz ya da sayı farklıysa reddedin: kabul edilen telefon, Köprü'de izin verdiğiniz her şeyi yapabilir.",
+            "İzin ver",
+            dismissed);
+
+    // Bağlanmak isteyen cihaz için onay penceresi (telefon, bilgisayar, Bluetooth cihazı). Varsayılan ve odaktaki düğme
+    // Reddet; İzin ver ilk 2 saniye basılamaz; pencere öne çıkar ama klavye odağını almaz: o an yazılan Enter ya da
+    // boşluk isteği kabul etmesin. dismissed iptal edilince (isteyen vazgeçti, süre doldu) pencere kapanır, reddedilmiş sayılır.
+    Task<bool> AskApprovalAsync(
+        string title, string message, string? number, string source, Func<string?> warning, string note, string acceptText, CancellationToken dismissed) =>
         Dispatcher.InvokeAsync(() =>
         {
             var answer = new TaskCompletionSource<bool>();
-            var window = PairWindow(
-                "Telefon bağlanmak istiyor",
-                $"{request.Name} bu bilgisayara bağlanmak istiyor.",
-                request.Code,
-                "Telefonda da aynı sayı görünmeli. İsteği siz göndermediyseniz ya da sayı farklıysa reddedin: kabul edilen telefon, Köprü'de izin verdiğiniz her şeyi yapabilir.",
-                out var status, out var reject, out var accept);
-            status.Text = "";
-            reject.Content = "Reddet";
-            accept.Content = "İzin ver";
-            reject.Click += (_, _) => window.Close();
-            accept.Click += (_, _) =>
+            var dialog = PairWindow(title, message, number, note, source, warning());
+            dialog.Window.ShowActivated = false;
+            dialog.Status.Text = "";
+            dialog.Secondary.Content = "Reddet";
+            dialog.Secondary.IsDefault = true;
+            dialog.Primary.Content = acceptText;
+            dialog.Primary.IsDefault = false;
+            dialog.Primary.IsEnabled = false;
+            FocusManager.SetFocusedElement(dialog.Window, dialog.Secondary);
+            dialog.Secondary.Click += (_, _) => dialog.Window.Close();
+            dialog.Primary.Click += (_, _) =>
             {
                 answer.TrySetResult(true);
-                window.Close();
+                dialog.Window.Close();
             };
-            window.Closed += (_, _) => answer.TrySetResult(false);
-            dismissed.Register(() => Dispatcher.BeginInvoke(window.Close));
-            window.Show();
-            window.Activate();
-            _tray.ShowHint("Telefon bağlanmak istiyor", $"{request.Name} bağlanmak istiyor.");
+            var unlock = new DispatcherTimer { Interval = ApprovalDelay };
+            unlock.Tick += (_, _) =>
+            {
+                unlock.Stop();
+                dialog.Primary.IsEnabled = true;
+            };
+            dialog.Window.Closed += (_, _) =>
+            {
+                unlock.Stop();
+                answer.TrySetResult(false);
+            };
+            dismissed.Register(() => Dispatcher.BeginInvoke(dialog.Window.Close));
+            dialog.Window.Show();
+            unlock.Start();
+            _tray.ShowHint(title, Limit(message, MaxHintText));
             return answer.Task;
         }).Task.Unwrap();
+
+    // İzin ver düğmesi pencere açıldıktan bu kadar sonra basılabilir: yazarken açılan pencerede yanlışlıkla basılmasın.
+    static readonly TimeSpan ApprovalDelay = TimeSpan.FromSeconds(2);
+
+    // Ağdan gelen ad, eşleşmiş bir cihazın adıyla aynıysa uyarılır: ad herkesin seçebildiği bir şeydir, kimlik değildir.
+    // fingerprint ve address, isteyenin kendisi zaten eşleşmişse (yeniden eşleşme) onu saymamak için.
+    string? SameNameWarning(string name, string? fingerprint, string? address)
+    {
+        var taken = _server.Peers.Computers.Any(peer => peer.Fingerprint != fingerprint && SameName(peer.Name, name))
+            || _settings.BluetoothDevices.Any(device => device.Address != address && SameName(device.Name, name));
+        return taken
+            ? $"Dikkat: eşleşmiş bir cihazın adı da \"{name}\". Bu istek o cihazdan gelmeyebilir; ada güvenmeyin, adresi ve sayıyı kontrol edin."
+            : null;
+    }
+
+    static bool SameName(string first, string second) =>
+        string.Equals(PairCode.CleanName(first), PairCode.CleanName(second), StringComparison.CurrentCultureIgnoreCase);
 
     async void OnRequestPeer(object sender, RoutedEventArgs e)
     {
@@ -603,35 +637,48 @@ sealed partial class MainWindow
         var confirmed = new TaskCompletionSource<bool>();
         var cancel = new CancellationTokenSource();
         var accepted = false;
-        var window = PairWindow(
+        var dialog = PairWindow(
             "Bağlantı isteği",
-            $"{target.Name} bilgisayarına istek gönderildi.",
-            ComputerPeers.VerificationCode(_server.Peers.OwnFingerprint, target.Fingerprint),
-            "Orada açılan pencerede aynı sayı görünmeli. Görünüyorsa orada Kabul et'e, burada Sayılar aynı'ya basın.",
-            out var status, out var stop, out var same);
-        status.Text = "Öbür bilgisayarın yanıtı bekleniyor…";
-        stop.Content = "İptal";
-        same.Content = "Sayılar aynı";
-        stop.Click += (_, _) => window.Close();
-        same.Click += (_, _) =>
+            $"{target.Name} bilgisayarına istek gönderiliyor.",
+            null,
+            "Sayı çıkınca öbür bilgisayarda açılan pencerede de aynı sayı görünmeli. Aynıysa orada Kabul et'e, burada Sayılar aynı'ya basın; farklıysa Vazgeç'e basın.");
+        dialog.Status.Text = "Öbür bilgisayara bağlanılıyor…";
+        dialog.Secondary.Content = "Vazgeç";
+        dialog.Primary.Content = "Sayılar aynı";
+        dialog.Primary.IsDefault = false;
+        dialog.Primary.IsEnabled = false;
+        dialog.Secondary.Click += (_, _) => dialog.Window.Close();
+        dialog.Primary.Click += (_, _) =>
         {
             confirmed.TrySetResult(true);
-            same.IsEnabled = false;
-            status.Text = accepted ? "Eşleştiriliyor…" : "Öbür bilgisayarın onayı bekleniyor…";
+            dialog.Primary.IsEnabled = false;
+            dialog.Status.Text = accepted ? "Eşleştiriliyor…" : "Öbür bilgisayarın onayı bekleniyor…";
         };
-        window.Closed += (_, _) =>
+        dialog.Window.Closed += (_, _) =>
         {
             confirmed.TrySetResult(false);
             cancel.Cancel();
         };
-        window.Show();
+        dialog.Window.Show();
 
-        var failure = await _server.Peers.RequestPairAsync(target, confirmed.Task, () => Dispatcher.BeginInvoke(() =>
-        {
-            accepted = true;
-            status.Text = same.IsEnabled ? "Öbür bilgisayar kabul etti. Sayılar aynıysa Sayılar aynı'ya basın." : "Eşleştiriliyor…";
-        }), cancel.Token);
-        window.Close();
+        // Sayı ancak öbür bilgisayarın rastgele değeri gelip buradaki açılınca gösterilir; ondan önce onaylanamaz.
+        var failure = await _server.Peers.RequestPairAsync(
+            target,
+            number => Dispatcher.BeginInvoke(() =>
+            {
+                dialog.Number.Text = number;
+                dialog.Number.Visibility = Visibility.Visible;
+                dialog.Primary.IsEnabled = !confirmed.Task.IsCompleted;
+                dialog.Status.Text = "Öbür bilgisayarın onayı bekleniyor…";
+            }),
+            confirmed.Task,
+            () => Dispatcher.BeginInvoke(() =>
+            {
+                accepted = true;
+                dialog.Status.Text = confirmed.Task.IsCompleted ? "Eşleştiriliyor…" : "Öbür bilgisayar kabul etti. Sayılar aynıysa Sayılar aynı'ya basın.";
+            }),
+            cancel.Token);
+        dialog.Window.Close();
         _pairing = false;
 
         PeerAddResult.Text = failure ?? "";
@@ -645,12 +692,49 @@ sealed partial class MainWindow
         ShowFoundPeers();
     }
 
-    Window PairWindow(string title, string message, string code, string note, out TextBlock status, out Button secondary, out Button primary)
+    // Eşleşme penceresinin parçaları: sayı (yoksa gizli), durum yazısı, ikinci (sol) ve birinci (sağ) düğme.
+    sealed record PairDialog(Window Window, TextBlock Number, TextBlock Status, Button Secondary, Button Primary);
+
+    // source: isteğin geldiği adres; warning: ad uyarısı. İkisi de varsa sayının altında görünür.
+    PairDialog PairWindow(string title, string message, string? number, string note, string? source = null, string? warning = null)
     {
-        status = PeerLook.Note();
+        var status = PeerLook.Note();
         status.Margin = new Thickness(0, 12, 0, 0);
-        secondary = new Button { Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
-        primary = new Button { Style = (Style)FindResource("PrimaryButton"), IsDefault = true };
+        var secondary = new Button { Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
+        var primary = new Button { Style = (Style)FindResource("PrimaryButton"), IsDefault = true };
+        var shownNumber = new TextBlock
+        {
+            Text = number ?? "",
+            FontSize = 40,
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 16, 0, 12),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Visibility = string.IsNullOrEmpty(number) ? Visibility.Collapsed : Visibility.Visible,
+        };
+        var content = new StackPanel { Margin = new Thickness(28, 22, 28, 22), MaxWidth = 440 };
+        content.Children.Add(new TextBlock { Text = message, FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        content.Children.Add(shownNumber);
+        if (source != null)
+        {
+            var address = PeerLook.Note(source);
+            address.Margin = new Thickness(0, 0, 0, 8);
+            content.Children.Add(address);
+        }
+        if (warning != null)
+        {
+            var caution = new TextBlock { Text = warning, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) };
+            caution.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCriticalBrush");
+            content.Children.Add(caution);
+        }
+        content.Children.Add(PeerLook.Note(note));
+        content.Children.Add(status);
+        content.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 18, 0, 0),
+            Children = { secondary, primary },
+        });
         var window = new Window
         {
             Title = title,
@@ -658,27 +742,9 @@ sealed partial class MainWindow
             SizeToContent = SizeToContent.WidthAndHeight,
             ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.CenterScreen,
-            Content = new StackPanel
-            {
-                Margin = new Thickness(28, 22, 28, 22),
-                MaxWidth = 440,
-                Children =
-                {
-                    new TextBlock { Text = message, FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap },
-                    new TextBlock { Text = code, FontSize = 40, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 16, 0, 12), HorizontalAlignment = HorizontalAlignment.Center },
-                    PeerLook.Note(note),
-                    status,
-                    new StackPanel
-                    {
-                        Orientation = Orientation.Horizontal,
-                        HorizontalAlignment = HorizontalAlignment.Right,
-                        Margin = new Thickness(0, 18, 0, 0),
-                        Children = { secondary, primary },
-                    },
-                },
-            },
+            Content = content,
         };
         PeerLook.Apply(window);
-        return window;
+        return new PairDialog(window, shownNumber, status, secondary, primary);
     }
 }

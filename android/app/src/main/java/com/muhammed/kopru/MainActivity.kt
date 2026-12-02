@@ -247,6 +247,7 @@ class MainActivity : AppCompatActivity() {
             REQUEST_FOLDER -> useChosenFolder(data)
             REQUEST_SHARED_FOLDER -> useSharedFolder(data)
             REQUEST_SHARED_FOLDER_WRITE -> useSharedFolder(data, writable = true)
+            REQUEST_SCAN -> data.getStringExtra(ScanActivity.EXTRA_LINK)?.let { Pairing.parse(it) }?.let { confirmPairing(it) }
         }
     }
 
@@ -346,10 +347,11 @@ class MainActivity : AppCompatActivity() {
         useWifiNow()
     }
 
-    // Eşleşmiş bilgisayar ağda bulundu: o seçilir, adresi güncellenir, Wi-Fi ile bağlanılır.
-    private fun useLanComputer(computer: Computer, found: LanFinder.Found) {
+    // Eşleşmiş bilgisayar ağda bulundu: o seçilir ve Wi-Fi ile bağlanılır. Aramanın cevabındaki adres doğrulanmamıştır,
+    // kaydedilmez: kayıtlı adres cevap vermezse bağlantı bilgisayarı parmak iziyle yeniden arar ve adresi ancak
+    // sertifikası doğrulandıktan sonra kaydeder (bkz. Links.openWifi).
+    private fun useLanComputer(computer: Computer) {
         prefs.select(computer.id)
-        prefs.learnAddress(found.fingerprint, found.host, found.port)
         useWifiNow()
     }
 
@@ -529,12 +531,26 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.clip_send).setOnClickListener { sendClipboard() }
         findViewById<View>(R.id.clip_get).setOnClickListener { fetchClipboard() }
         findViewById<View>(R.id.file_send).setOnClickListener { pickFiles() }
+        // Bildirim erişimi Android'de tektir, ama bildirimler sadece izin verilen bilgisayara gider (bkz. Grants).
         notifyButton.setOnClickListener {
+            val computer = prefs.activeComputer
             val open = { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-            if (NotificationForwarder.isAllowed(this)) {
-                open()
-            } else {
-                disclose(R.string.disclosure_notifications_title, R.string.disclosure_notifications, onAccept = open)
+            when {
+                !NotificationForwarder.isAllowed(this) ->
+                    disclose(R.string.disclosure_notifications_title, R.string.disclosure_notifications, onAccept = {
+                        computer?.let {
+                            pendingGrant = PendingGrant(it.id, { NotificationForwarder.isAllowed(this) }) { grants ->
+                                grants.copy(notifications = true)
+                            }
+                        }
+                        open()
+                    })
+                computer != null && !computer.grants.notifications -> {
+                    prefs.updateGrants(computer.id) { it.copy(notifications = true) }
+                    renderNotifyButton()
+                    renderGrants()
+                }
+                else -> open()
             }
         }
         findViewById<View>(R.id.pc_notify_open).setOnClickListener {
@@ -562,6 +578,7 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, checked -> prefs.autoClipboard = checked }
         }
         setUpDataSwitches()
+        setUpServiceGrants()
         findViewById<View>(R.id.remote_input_open).setOnClickListener {
             val open = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             if (RemoteInputService.isEnabled(this)) {
@@ -575,20 +592,23 @@ class MainActivity : AppCompatActivity() {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_SHARED_FOLDER)
         }
         findViewById<View>(R.id.folder_share_stop).setOnClickListener {
-            releaseSharedFolder()
-            prefs.sharedFolder = null
-            prefs.sharedFolderWritable = false
+            val computer = prefs.activeComputer ?: return@setOnClickListener
+            prefs.updateGrants(computer.id) { it.copy(folder = null, folderWritable = false) }
+            releaseSharedFolder(computer.grants.folder)
             renderSharedFolder()
         }
         findViewById<MaterialSwitch>(R.id.folder_share_write).setOnCheckedChangeListener { _, checked ->
+            val computer = prefs.activeComputer
+            if (renderingGrants || computer == null) return@setOnCheckedChangeListener
             when {
-                !checked -> prefs.sharedFolderWritable = false
-                SharedFolder.hasWriteGrant(this) -> prefs.sharedFolderWritable = true
+                !checked -> prefs.updateGrants(computer.id) { it.copy(folderWritable = false) }
+                SharedFolder.hasWriteGrant(this, computer.grants.folder) ->
+                    prefs.updateGrants(computer.id) { it.copy(folderWritable = true) }
                 else -> askSharedFolderWrite()
             }
             renderSharedFolder()
         }
-        renderSharedFolder()
+        renderGrants()
 
         findViewById<View>(R.id.settings_scan).setOnClickListener { addComputer() }
 
@@ -623,10 +643,35 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.about_text).text = getString(R.string.about, version)
     }
 
-    // Hassas veri seçenekleri: açılınca gereken Android izni sorulur; verilmezse seçenek kapalı kalır.
-    private class DataSwitch(val switch: MaterialSwitch, val permissions: Array<String>, val store: (Boolean) -> Unit)
+    // Hassas veri seçenekleri: açılınca gereken Android izni sorulur; verilmezse seçenek kapalı kalır. Aramada müziği
+    // duraklatmak dışındakiler seçili bilgisayarın izinleridir (bkz. Grants): her bilgisayar için ayrı saklanır.
+    private class DataSwitch(
+        val switch: MaterialSwitch,
+        val permissions: Array<String>,
+        val current: () -> Boolean,
+        val store: (Boolean) -> Unit,
+    )
 
     private val dataSwitches = mutableMapOf<Int, DataSwitch>()
+
+    // Anahtarlar seçili bilgisayarın izinleriyle doldurulurken dinleyicileri bir şey yapmaz (açıklama da sorulmaz).
+    private var renderingGrants = false
+
+    private inline fun quietly(block: () -> Unit) {
+        val was = renderingGrants
+        renderingGrants = true
+        try {
+            block()
+        } finally {
+            renderingGrants = was
+        }
+    }
+
+    // Seçili bilgisayarın bir izni değişir.
+    private fun setGrant(change: (Grants) -> Grants) {
+        val computer = prefs.activeComputer ?: return
+        prefs.updateGrants(computer.id, change)
+    }
 
     // disclosure: veri bilgisayara gidiyorsa açılmadan önce gösterilen açıklama (başlık, metin); kabul edilmezse kapalı kalır.
     private fun setUpDataSwitches() {
@@ -634,31 +679,45 @@ class MainActivity : AppCompatActivity() {
             id: Int,
             request: Int,
             permissions: Array<String>,
-            current: Boolean,
             disclosure: Pair<Int, Int>?,
+            current: () -> Boolean,
             store: (Boolean) -> Unit,
         ) {
             val switch = findViewById<MaterialSwitch>(id)
-            switch.isChecked = current && PhoneData.granted(this, *permissions)
-            dataSwitches[request] = DataSwitch(switch, permissions, store)
+            dataSwitches[request] = DataSwitch(switch, permissions, current, store)
             fun enable() {
                 if (PhoneData.granted(this, *permissions)) store(true) else requestPermissions(permissions, request)
             }
             switch.setOnCheckedChangeListener { _, checked ->
                 when {
+                    renderingGrants -> Unit
                     !checked -> store(false)
                     disclosure == null -> enable()
                     else -> disclose(disclosure.first, disclosure.second, onAccept = ::enable) { switch.isChecked = false }
                 }
             }
         }
-        add(R.id.data_calls_switch, REQUEST_CALLS, PhoneData.CALL_PERMISSIONS, prefs.shareCalls,
-            R.string.disclosure_calls_title to R.string.disclosure_calls) { prefs.shareCalls = it }
-        add(R.id.data_pause_switch, REQUEST_PAUSE, PhoneData.PAUSE_PERMISSIONS, prefs.pauseOnCall, null) { prefs.pauseOnCall = it }
-        add(R.id.data_sms_switch, REQUEST_SMS, PhoneData.SMS_PERMISSIONS, prefs.shareSms,
-            R.string.disclosure_sms_title to R.string.disclosure_sms) { prefs.shareSms = it }
-        add(R.id.data_contacts_switch, REQUEST_CONTACTS, PhoneData.CONTACT_PERMISSIONS, prefs.shareContacts,
-            R.string.disclosure_contacts_title to R.string.disclosure_contacts) { prefs.shareContacts = it }
+        fun granted(read: (Grants) -> Boolean): () -> Boolean = { prefs.activeComputer?.grants?.let(read) == true }
+
+        add(R.id.data_calls_switch, REQUEST_CALLS, PhoneData.CALL_PERMISSIONS,
+            R.string.disclosure_calls_title to R.string.disclosure_calls, granted { it.calls }) { on ->
+            setGrant { it.copy(calls = on) }
+        }
+        add(R.id.data_pause_switch, REQUEST_PAUSE, PhoneData.PAUSE_PERMISSIONS, null, { prefs.pauseOnCall }) {
+            prefs.pauseOnCall = it
+        }
+        add(R.id.data_sms_switch, REQUEST_SMS, PhoneData.SMS_READ_PERMISSIONS,
+            R.string.disclosure_sms_title to R.string.disclosure_sms, granted { it.smsRead }) { on ->
+            setGrant { it.copy(smsRead = on) }
+        }
+        add(R.id.data_sms_send_switch, REQUEST_SMS_SEND, PhoneData.SMS_SEND_PERMISSIONS,
+            R.string.disclosure_sms_send_title to R.string.disclosure_sms_send, granted { it.smsSend }) { on ->
+            setGrant { it.copy(smsSend = on) }
+        }
+        add(R.id.data_contacts_switch, REQUEST_CONTACTS, PhoneData.CONTACT_PERMISSIONS,
+            R.string.disclosure_contacts_title to R.string.disclosure_contacts, granted { it.contacts }) { on ->
+            setGrant { it.copy(contacts = on) }
+        }
 
         val result = findViewById<TextView>(R.id.data_result)
         findViewById<View>(R.id.data_wipe).setOnClickListener {
@@ -685,11 +744,68 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    // Android'in ayar ekranından dönülünce verilecek izin: erişim orada gerçekten açıldıysa o bilgisayara verilir.
+    private class PendingGrant(val computerId: String, val enabled: () -> Boolean, val change: (Grants) -> Grants)
+
+    private var pendingGrant: PendingGrant? = null
+
+    // Bildirimler ve fare-klavye: Android izni ayar ekranından verilir. Açılırken izin yoksa önce açıklama gösterilir,
+    // kabul edilince Android'in ayar ekranı açılır; dönüldüğünde erişim açılmışsa bu bilgisayara izin verilir.
+    private fun setUpServiceGrants() {
+        fun add(
+            id: Int,
+            enabled: () -> Boolean,
+            disclosure: Pair<Int, Int>,
+            settings: String,
+            change: (Grants, Boolean) -> Grants,
+        ) {
+            val switch = findViewById<MaterialSwitch>(id)
+            switch.setOnCheckedChangeListener { _, checked ->
+                val computer = prefs.activeComputer
+                when {
+                    renderingGrants || computer == null -> Unit
+                    !checked || enabled() -> setGrant { change(it, checked) }
+                    else -> disclose(disclosure.first, disclosure.second, onAccept = {
+                        pendingGrant = PendingGrant(computer.id, enabled) { change(it, true) }
+                        startActivity(Intent(settings))
+                    }) { switch.isChecked = false }
+                }
+                renderNotifyButton()
+            }
+        }
+        add(R.id.grant_notifications_switch, { NotificationForwarder.isAllowed(this) },
+            R.string.disclosure_notifications_title to R.string.disclosure_notifications,
+            Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) { grants, on -> grants.copy(notifications = on) }
+        add(R.id.grant_remote_input_switch, { RemoteInputService.isEnabled(this) },
+            R.string.disclosure_accessibility_title to R.string.disclosure_accessibility,
+            Settings.ACTION_ACCESSIBILITY_SETTINGS) { grants, on -> grants.copy(remoteInput = on) }
+    }
+
+    // Seçili bilgisayarın izinleri. Anahtar, hem bu bilgisayara izin verildiyse hem Android izni varsa açık görünür.
+    private fun renderGrants() {
+        pendingGrant?.let { pending ->
+            pendingGrant = null
+            if (pending.enabled()) prefs.updateGrants(pending.computerId, pending.change)
+        }
+        val computer = prefs.activeComputer
+        findViewById<View>(R.id.grants_card).visibility = if (computer == null) View.GONE else View.VISIBLE
+        computer?.let { findViewById<TextView>(R.id.grants_title).text = getString(R.string.grants_title, it.name) }
+        val grants = computer?.grants ?: Grants()
+        quietly {
+            dataSwitches.values.forEach { it.switch.isChecked = it.current() && PhoneData.granted(this, *it.permissions) }
+            findViewById<MaterialSwitch>(R.id.grant_notifications_switch).isChecked =
+                grants.notifications && NotificationForwarder.isAllowed(this)
+            findViewById<MaterialSwitch>(R.id.grant_remote_input_switch).isChecked =
+                grants.remoteInput && RemoteInputService.isEnabled(this)
+        }
+        renderSharedFolder()
+    }
+
     private fun onDataPermissionResult(request: Int) {
         val item = dataSwitches[request] ?: return
         val granted = PhoneData.granted(this, *item.permissions)
         item.store(granted)
-        item.switch.isChecked = granted
+        quietly { item.switch.isChecked = granted }
         if (!granted) {
             findViewById<TextView>(R.id.data_result).apply {
                 setText(R.string.data_denied)
@@ -887,6 +1003,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage(R.string.computers_remove_note)
             .setPositiveButton(R.string.computers_remove) { _, _ ->
                 prefs.remove(computer.id)
+                releaseSharedFolder(computer.grants.folder)
                 PcNotificationsActivity.cacheFile(this, computer.id).delete()
                 syncComputer()
             }
@@ -915,9 +1032,10 @@ class MainActivity : AppCompatActivity() {
         renderFolder()
     }
 
-    // Bilgisayarın görebileceği klasör. Android okuma ve yazma iznini birlikte verir, ikisi de kalıcı alınır;
+    // Seçili bilgisayarın görebileceği klasör. Android okuma ve yazma iznini birlikte verir, ikisi de kalıcı alınır;
     // bilgisayar yazmayı ancak kullanıcı "dosya atabilsin"i açınca kullanabilir.
     private fun useSharedFolder(data: Intent, writable: Boolean = false) {
+        val computer = prefs.activeComputer ?: return
         val tree = data.data ?: return
         try {
             contentResolver.takePersistableUriPermission(
@@ -930,16 +1048,19 @@ class MainActivity : AppCompatActivity() {
                 return
             }
         }
-        if (prefs.sharedFolder != tree.toString()) releaseSharedFolder()
-        prefs.sharedFolder = tree.toString()
-        if (writable) prefs.sharedFolderWritable = SharedFolder.hasWriteGrant(this)
+        val chosen = tree.toString()
+        val old = computer.grants.folder
+        prefs.updateGrants(computer.id) {
+            it.copy(folder = chosen, folderWritable = if (writable) SharedFolder.hasWriteGrant(this, chosen) else it.folderWritable)
+        }
+        if (old != chosen) releaseSharedFolder(old)
         renderSharedFolder()
     }
 
     // Klasör eski sürümde sadece okuma izniyle seçildiyse Android yazma iznini ancak klasör yeniden seçilince verir.
     private fun askSharedFolderWrite() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-        prefs.sharedFolder?.let(Uri::parse)?.let { tree ->
+        prefs.activeComputer?.grants?.folder?.let(Uri::parse)?.let { tree ->
             intent.putExtra(
                 DocumentsContract.EXTRA_INITIAL_URI,
                 DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)),
@@ -949,10 +1070,10 @@ class MainActivity : AppCompatActivity() {
         startActivityForResult(intent, REQUEST_SHARED_FOLDER_WRITE)
     }
 
-    // İndirme klasörüyle aynıysa onun izni de bu olduğundan bırakılmaz.
-    private fun releaseSharedFolder() {
-        val tree = prefs.sharedFolder ?: return
-        if (tree == prefs.downloadFolder) return
+    // Klasör artık hiçbir bilgisayarla paylaşılmıyorsa Android'in izni bırakılır. İndirme klasörüyle ya da başka bir
+    // bilgisayarın klasörüyle aynıysa onların izni de bu olduğundan bırakılmaz.
+    private fun releaseSharedFolder(tree: String?) {
+        if (tree == null || tree == prefs.downloadFolder || prefs.folderInUse(tree)) return
         try {
             contentResolver.releasePersistableUriPermission(
                 Uri.parse(tree), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
@@ -963,20 +1084,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderSharedFolder() {
-        val label = SharedFolder.label(this)
+        val grants = prefs.activeComputer?.grants ?: Grants()
+        val label = SharedFolder.label(grants.folder)
         findViewById<TextView>(R.id.folder_share_text).text =
             if (label == null) getString(R.string.folder_share_none) else getString(R.string.folder_share_current, label)
         findViewById<View>(R.id.folder_share_stop).visibility = if (label == null) View.GONE else View.VISIBLE
         val shared = if (label == null) View.GONE else View.VISIBLE
-        findViewById<MaterialSwitch>(R.id.folder_share_write).apply {
-            visibility = shared
-            isChecked = label != null && SharedFolder.writable(context)
-        }
+        val write = findViewById<MaterialSwitch>(R.id.folder_share_write)
+        write.visibility = shared
+        quietly { write.isChecked = label != null && SharedFolder.writable(this, grants) }
         findViewById<View>(R.id.folder_share_write_note).visibility = shared
     }
 
+    // Bir bilgisayarın paylaştığı klasörse izni bırakılmaz.
     private fun releaseChosenFolder() {
         val tree = prefs.downloadFolder ?: return
+        if (prefs.folderInUse(tree)) return
         try {
             contentResolver.releasePersistableUriPermission(
                 Uri.parse(tree), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
@@ -986,7 +1109,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openScanner() = withCameraPermission { startActivity(Intent(this, ScanActivity::class.java)) }
+    @Suppress("DEPRECATION")
+    private fun openScanner() = withCameraPermission {
+        startActivityForResult(Intent(this, ScanActivity::class.java), REQUEST_SCAN)
+    }
 
     private fun openControlScreen(screen: Class<out Activity>) {
         rememberComputer()
@@ -998,11 +1124,20 @@ class MainActivity : AppCompatActivity() {
         if (intent?.action != Intent.ACTION_VIEW) return
         val pairing = intent.dataString?.let { Pairing.parse(it) } ?: return
         intent.action = null
+        confirmPairing(pairing)
+    }
 
+    // Eşleşme bağlantısı (dışarıdan açılan ya da okutulan QR kod) kaydedilmeden önce sorulur: bilgisayarın adı, adresi ve
+    // kimliğinin (sertifika parmak izi) başı gösterilir. Aynı kimlikte kayıtlı bilgisayar varsa onun güncelleneceği,
+    // yoksa yeni bilgisayar ekleneceği söylenir; adı aynı olan başka bir kayda asla karıştırılmaz (bkz. Prefs.addPairing).
+    private fun confirmPairing(pairing: Pairing) {
+        val known = prefs.computerWithFingerprint(pairing.fingerprint)
+        val name = pairing.name?.let(::plainName)?.takeIf { it.isNotEmpty() } ?: pairing.host
+        val effect = if (known != null) getString(R.string.pair_update, known.name) else getString(R.string.pair_new)
         MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.pair_title)
-            .setMessage(getString(R.string.pair_message, pairing.host))
-            .setPositiveButton(R.string.pair_confirm) { _, _ ->
+            .setTitle(if (known != null) R.string.pair_title_update else R.string.pair_title)
+            .setMessage(getString(R.string.pair_message, name, pairing.host, shortFingerprint(pairing.fingerprint), effect))
+            .setPositiveButton(if (known != null) R.string.pair_update_confirm else R.string.pair_confirm) { _, _ ->
                 prefs.addPairing(pairing)
                 syncComputer()
             }
@@ -1010,6 +1145,13 @@ class MainActivity : AppCompatActivity() {
             .setCancelable(false)
             .show()
     }
+
+    // Bağlantıdaki ad başka bir uygulamadan gelebilir: denetim karakterleri atılır, uzunsa kısaltılır.
+    private fun plainName(text: String): String =
+        text.filter { !Character.isISOControl(it) && Character.getType(it) != Character.FORMAT.toInt() }.trim().take(NAME_LIMIT)
+
+    // Parmak izinin başı, okunur gruplar halinde ("Yl3O hl44 CAAm").
+    private fun shortFingerprint(fingerprint: String): String = fingerprint.take(SHORT_FINGERPRINT).chunked(4).joinToString(" ")
 
     private fun onMicToggle() {
         if (MicBus.isWorking) {
@@ -1412,8 +1554,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderNotifyButton() {
+        val computer = prefs.activeComputer
         notifyButton.setText(
-            if (NotificationForwarder.isAllowed(this)) R.string.share_notifications_on else R.string.share_notifications_off,
+            when {
+                !NotificationForwarder.isAllowed(this) -> R.string.share_notifications_off
+                computer != null && !computer.grants.notifications -> R.string.share_notifications_grant
+                else -> R.string.share_notifications_on
+            },
         )
     }
 
@@ -1423,6 +1570,7 @@ class MainActivity : AppCompatActivity() {
             if (RemoteInputService.isEnabled(this)) R.string.remote_input_on else R.string.remote_input_off,
         )
         renderComputers()
+        renderGrants()
         renderNotifyButton()
     }
 
@@ -1477,10 +1625,14 @@ class MainActivity : AppCompatActivity() {
         const val REQUEST_FOLDER = 5
         const val REQUEST_SHARED_FOLDER = 6
         const val REQUEST_SHARED_FOLDER_WRITE = 7
+        const val REQUEST_SCAN = 8
         const val REQUEST_CALLS = 11
         const val REQUEST_PAUSE = 12
         const val REQUEST_SMS = 13
         const val REQUEST_CONTACTS = 14
+        const val REQUEST_SMS_SEND = 15
+        const val NAME_LIMIT = 40
+        const val SHORT_FINGERPRINT = 12
         const val DIALOG_PADDING_DP = 24
         const val RING_ALPHA = 0.25f
         const val RING_GROWTH = 0.45f

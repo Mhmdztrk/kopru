@@ -6,16 +6,19 @@ import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.widget.Toast
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONObject
 import java.io.IOException
 import java.net.DatagramPacket
@@ -24,7 +27,9 @@ import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
-// Telefona gelen bildirimleri bilgisayara iletir. Android'in ayrı bildirim erişimi izniyle çalışır.
+// Telefona gelen bildirimleri bilgisayara iletir. Android'in ayrı bildirim erişimi izniyle çalışır; ayrıca bağlı
+// bilgisayara bildirim gönderme izni verilmiş olmalı (bkz. Grants). İzni olmayan bilgisayar bildirimleri göremez,
+// cevaplayamaz, kapatamaz.
 class NotificationForwarder : NotificationListenerService() {
 
     override fun onListenerConnected() {
@@ -39,6 +44,7 @@ class NotificationForwarder : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(notification: StatusBarNotification) {
+        if (!Prefs(this).linkedGrants.notifications) return
         describe(notification)?.let { CompanionService.send("notify", it) }
     }
 
@@ -89,6 +95,7 @@ class NotificationForwarder : NotificationListenerService() {
         // Bilgisayardan yazılan yanıt, bildirimin yanıt kutusuna yazılmış gibi uygulamaya gider.
         fun reply(key: String, text: String): Boolean {
             val service = active ?: return false
+            if (!Prefs(service).linkedGrants.notifications) return false
             val action = replies[key] ?: return false
             val inputs = action.remoteInputs ?: return false
             val results = Bundle()
@@ -105,8 +112,10 @@ class NotificationForwarder : NotificationListenerService() {
         }
 
         fun dismiss(key: String) {
+            val service = active ?: return
+            if (!Prefs(service).linkedGrants.notifications) return
             try {
-                active?.cancelNotification(key)
+                service.cancelNotification(key)
             } catch (_: RuntimeException) {
                 // Bildirim zaten kalkmış ya da servis kapanmış.
             }
@@ -115,6 +124,7 @@ class NotificationForwarder : NotificationListenerService() {
         // Bilgisayara bağlanınca ekranda duran bildirimler de geçmişe girsin. Aynısını bilgisayar ayıklar.
         fun visibleNow(): List<String> {
             val service = active ?: return emptyList()
+            if (!Prefs(service).linkedGrants.notifications) return emptyList()
             return try {
                 service.activeNotifications.orEmpty().mapNotNull { service.describe(it) }
             } catch (_: RuntimeException) {
@@ -141,17 +151,62 @@ class BootReceiver : BroadcastReceiver() {
 
 // Başka uygulamalardaki "Paylaş" menüsünden Köprü seçilince dosyayı bilgisayara yollar.
 // Bağlantı paylaşılınca bilgisayarda açılır, düz yazı bilgisayarın panosuna gider.
+// Paylaşımı başka bir uygulama kendiliğinden de başlatabilir: göndermeden önce hangi bilgisayara ne gideceği gösterilip
+// sorulur. Sadece içerik adresleri (content:) kabul edilir; file: adresiyle başka bir uygulama Köprü'nün kendi
+// dosyalarını (eşleşme anahtarları dahil) bilgisayara göndertebilirdi.
 class ShareReceiverActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val uris = sharedUris(intent)
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
-        when {
-            uris.isNotEmpty() -> FileTransferService.upload(this, uris)
-            !text.isNullOrEmpty() -> shareText(applicationContext, text)
+        val shared = sharedUris(intent)
+        val uris = ArrayList(shared.filter { it.scheme == ContentResolver.SCHEME_CONTENT })
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+        val computer = Prefs(this).activeComputer
+        if (uris.isEmpty() && text.isEmpty()) {
+            // Gönderilecek bir şey yok ya da sadece kabul edilmeyen file: adresleri geldi.
+            if (shared.isNotEmpty()) Toast.makeText(this, R.string.share_rejected, Toast.LENGTH_LONG).show()
+            finish()
+            return
         }
-        finish()
+        if (computer == null) {
+            Toast.makeText(this, R.string.status_no_pairing, Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+
+        val items = if (uris.isNotEmpty()) describe(uris, shared.size - uris.size) else preview(text)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.share_confirm_title)
+            .setMessage(getString(R.string.share_confirm_message, computer.name, items))
+            .setPositiveButton(R.string.share_confirm_send) { _, _ ->
+                if (uris.isNotEmpty()) FileTransferService.upload(this, uris) else shareText(applicationContext, text)
+            }
+            .setNegativeButton(R.string.link_cancel, null)
+            .setOnDismissListener { finish() }
+            .show()
     }
+
+    // Gönderilecek dosyaların adları; çoksa ilk birkaçı ve kaç tane daha olduğu.
+    private fun describe(uris: List<Uri>, rejected: Int): String {
+        val names = uris.take(MAX_LISTED).map { "• " + nameOf(it) }.toMutableList()
+        if (uris.size > MAX_LISTED) names += getString(R.string.share_confirm_more, uris.size - MAX_LISTED)
+        if (rejected > 0) names += getString(R.string.share_some_rejected, rejected)
+        return names.joinToString("\n")
+    }
+
+    private fun nameOf(uri: Uri): String {
+        val fallback = uri.lastPathSegment ?: uri.toString()
+        return try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
+            } ?: fallback
+        } catch (_: RuntimeException) {
+            // Sağlayıcı adı vermedi ya da izin yok.
+            fallback
+        }
+    }
+
+    private fun preview(text: String): String =
+        if (text.length > MAX_PREVIEW) text.take(MAX_PREVIEW).trimEnd() + "…" else text
 
     private fun shareText(context: Context, text: String) {
         thread(name = "yazi-paylas") {
@@ -166,12 +221,15 @@ class ShareReceiverActivity : Activity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun sharedUris(intent: Intent): ArrayList<Uri> = when (intent.action) {
-        Intent.ACTION_SEND -> arrayListOf<Uri>().apply {
-            intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { add(it) }
-        }
-        Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: arrayListOf()
-        else -> arrayListOf()
+    private fun sharedUris(intent: Intent): List<Uri> = when (intent.action) {
+        Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty().filterNotNull()
+        else -> emptyList()
+    }
+
+    private companion object {
+        const val MAX_LISTED = 5
+        const val MAX_PREVIEW = 300
     }
 }
 

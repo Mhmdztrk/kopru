@@ -3,24 +3,22 @@ package com.muhammed.kopru
 import android.app.Activity
 import android.os.Build
 import android.provider.Settings
-import android.util.Base64
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.IOException
-import java.security.SecureRandom
 import kotlin.concurrent.thread
 
 // Bağlantı sayfasındaki "Ağdaki bilgisayarlar": aynı Wi-Fi'da görünür Köprü'leri arar (bkz. LanFinder). Eşleşmemiş
-// bilgisayara dokununca bilgisayardan onay istenir, iki ekranda aynı sayı görünür; kabul edilince kod okutulmuş gibi
-// eklenir. Eşleşmiş bilgisayara dokununca o seçilir ve Wi-Fi ile bağlanılır.
+// bilgisayara dokununca bilgisayardan onay istenir, iki ekranda aynı sayı görünür; iki tarafta da onaylanınca kod
+// okutulmuş gibi eklenir. Eşleşmiş bilgisayara dokununca o seçilir ve Wi-Fi ile bağlanılır. Aramanın cevabı
+// doğrulanmamış olduğu için ondan adres öğrenilmez: adres ancak sertifikası doğrulanan bağlantıdan sonra kaydedilir.
 class LanSection(
     private val activity: Activity,
     private val prefs: Prefs,
     private val onPaired: (Pairing) -> Unit,
-    private val onUseKnown: (Computer, LanFinder.Found) -> Unit,
+    private val onUseKnown: (Computer) -> Unit,
 ) {
     private val list = activity.findViewById<LinearLayout>(R.id.lan_list)
     private val status = activity.findViewById<TextView>(R.id.lan_status)
@@ -64,7 +62,7 @@ class LanSection(
             ).joinToString("  ·  ")
             row.findViewById<View>(R.id.computer_active).visibility =
                 if (known != null && known.id == active) View.VISIBLE else View.INVISIBLE
-            row.setOnClickListener { if (known != null) onUseKnown(known, item) else pair(item) }
+            row.setOnClickListener { if (known != null) onUseKnown(known) else pair(item) }
             list.addView(row)
         }
     }
@@ -74,42 +72,42 @@ class LanSection(
         status.visibility = if (text == null) View.GONE else View.VISIBLE
     }
 
+    // İki ekranda aynı sayı: bilgisayar İzin ver dese de telefon kullanıcı "Sayılar aynı" demeden kaydetmez (bkz. PairConfirm).
     private fun pair(found: LanFinder.Found) {
-        val nonce = ByteArray(NONCE_BYTES).also { SecureRandom().nextBytes(it) }
-            .let { Base64.encodeToString(it, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP) }
-        val code = Links.pairCode(found.fingerprint, nonce)
-        var link: Connection? = null
-        var cancelled = false
-
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setTitle(activity.getString(R.string.lan_pair_title, found.name))
-            .setMessage(activity.getString(R.string.lan_pair_message, code))
-            .setNegativeButton(R.string.link_cancel, null)
-            .setCancelable(true)
-            .create()
-        dialog.setOnDismissListener {
-            cancelled = true
-            // Bağlantı kapanınca bilgisayardaki soru da kapanır.
-            link?.let { open -> thread(name = "eslesme-iptal") { open.close() } }
+        val confirm = PairConfirm<Pairing>(
+            activity,
+            activity.getString(R.string.lan_pair_title, found.name),
+            activity.getString(R.string.status_connecting),
+            shown = { activity.getString(R.string.lan_pair_message, it) },
+            waitingRemote = { activity.getString(R.string.lan_pair_waiting_pc, it) },
+            waitingUser = { activity.getString(R.string.lan_pair_waiting_user, it) },
+        ) { pairing ->
+            if (!activity.isDestroyed) {
+                onPaired(pairing)
+                show(lastFound)
+                showStatus(activity.getString(R.string.lan_pair_done, pairing.name ?: found.name))
+            }
         }
-        dialog.show()
 
         thread(name = "agdan-eslesme", isDaemon = true) {
             val result = try {
-                Result.success(Links.requestPairing(found, phoneName(), nonce) { link = it })
+                Result.success(
+                    Links.requestPairing(found, phoneName(), opened = confirm::attach) { number ->
+                        activity.runOnUiThread { confirm.showNumber(number) }
+                    },
+                )
             } catch (e: IOException) {
                 Result.failure(e)
             }
             activity.runOnUiThread {
-                if (activity.isDestroyed || cancelled) return@runOnUiThread
-                dialog.setOnDismissListener(null)
-                dialog.dismiss()
-                result.onSuccess { pairing ->
-                    onPaired(pairing)
-                    show(lastFound)
-                    showStatus(activity.getString(R.string.lan_pair_done, pairing.name ?: found.name))
-                }.onFailure { error ->
-                    showStatus(activity.getString(R.string.lan_pair_failed, error.message ?: activity.getString(R.string.file_failed)))
+                if (activity.isDestroyed || confirm.cancelled) return@runOnUiThread
+                result.onSuccess { confirm.accepted(it) }.onFailure { error ->
+                    confirm.close()
+                    val reason = when (error) {
+                        is Links.OutdatedException -> activity.getString(R.string.lan_pair_outdated)
+                        else -> error.message ?: activity.getString(R.string.file_failed)
+                    }
+                    showStatus(activity.getString(R.string.lan_pair_failed, reason))
                 }
             }
         }
@@ -119,8 +117,4 @@ class LanSection(
     private fun phoneName(): String =
         Settings.Global.getString(activity.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() }
             ?: "${Build.MANUFACTURER} ${Build.MODEL}".trim()
-
-    private companion object {
-        const val NONCE_BYTES = 16
-    }
 }

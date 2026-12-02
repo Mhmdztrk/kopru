@@ -12,8 +12,12 @@ record LayoutEntry(string Fingerprint, string Name, int Column, int Row);
 record SharedFolder(string Id, string Name, string Path, bool Writable = false);
 
 // Kumandası açılan televizyon (Google TV): adı ve adresi. Televizyondaki Köprü TV ile eşleşildiyse onun anahtarı ve
-// sertifikasının parmak izi (ekranı görmek için).
-record TvEntry(string Name, string Host, string? Token = null, string? Fingerprint = null);
+// sertifikasının parmak izi (ekranı görmek için). RemoteFingerprint: televizyonun kumanda sertifikasının parmak izi;
+// kumanda eşleşince (eski kayıtlarda ilk bağlantıda) saklanır, sonra başka sertifikalı bir cihaza bağlanılmaz.
+record TvEntry(string Name, string Host, string? Token = null, string? Fingerprint = null, string? RemoteFingerprint = null);
+
+// Bluetooth ile bağlanmasına izin verilen cihaz: adresi ve izin verilirken görünen adı.
+record BluetoothEntry(string Address, string Name);
 
 // Beklenmeyen hataları sorun çözerken okunabilsin diye dosyaya yazar. Aynı hata art arda yazılmaz.
 static class ErrorLog
@@ -114,6 +118,9 @@ sealed class AppSettings
 
     // Eklenen televizyonlar. Kullanıcı eklemedikçe hiçbiri yok.
     public List<TvEntry> Tvs { get; set; } = [];
+
+    // Bluetooth ile bağlanmasına izin verilen cihazlar. Yeni cihaz ilk bağlandığında sorulur.
+    public List<BluetoothEntry> BluetoothDevices { get; set; } = [];
 
     // Evin dışından bağlanılacak alan adı.
     public string? RemoteHost { get; set; }

@@ -62,6 +62,9 @@ class ScreenFeed(
     // Karşı taraf bağlantıyı akış başlamadan kapattı: anahtar geçersiz sayıldı.
     class RejectedException : IOException("Bağlantı kabul edilmedi")
 
+    // Akışta olamayacak bir uzunluk ya da boyut geldi: bağlantı kesilir, bellek taşmaz.
+    private class BadStreamException : IOException("Ekran akışı bozuk")
+
     private class Part(val x: Int, val y: Int, val width: Int, val height: Int, val bitmap: Bitmap)
 
     @Volatile private var running = false
@@ -193,10 +196,13 @@ class ScreenFeed(
             while (running) {
                 val type = input.readUnsignedByte()
                 val length = Integer.reverseBytes(input.readInt())
+                if (length < 0 || length > MAX_MESSAGE_BYTES) throw BadStreamException()
                 when (type) {
                     SIZE -> {
+                        if (length < 4) throw BadStreamException()
                         val width = readShort(input)
                         val height = readShort(input)
+                        checkCanvas(width, height)
                         input.skipFully(length - 4)
                         activity.runOnUiThread { if (running) newCanvas(width, height) }
                     }
@@ -209,8 +215,7 @@ class ScreenFeed(
                             val width = readShort(input)
                             val height = readShort(input)
                             val size = Integer.reverseBytes(input.readInt())
-                            if (data.size < size) data = ByteArray(size + size / 4)
-                            input.readFully(data, 0, size)
+                            readImage(input, size)
                             decode(size, width, height)?.let { parts += Part(x, y, width, height, it) }
                         }
                         activity.runOnUiThread {
@@ -224,6 +229,7 @@ class ScreenFeed(
                         return
                     }
                     CURSOR_SHAPE -> {
+                        if (length > MAX_CURSOR_BYTES) throw BadStreamException()
                         val bytes = ByteArray(length)
                         input.readFully(bytes)
                         cursorShape(bytes)?.let { (shape, hotX, hotY) ->
@@ -231,6 +237,7 @@ class ScreenFeed(
                         }
                     }
                     CURSOR -> {
+                        if (length < 5) throw BadStreamException()
                         val x = readShort(input).toShort().toInt()
                         val y = readShort(input).toShort().toInt()
                         val visible = input.readUnsignedByte() != 0
@@ -238,9 +245,10 @@ class ScreenFeed(
                         activity.runOnUiThread { if (running) listener.onCursor(x, y, visible) }
                     }
                     SCREENS -> {
+                        if (length > MAX_LAYOUT_BYTES) throw BadStreamException()
                         val bytes = ByteArray(length)
                         input.readFully(bytes)
-                        val layout = ScreenLayout.read(bytes)
+                        val layout = ScreenLayout.read(bytes) ?: throw BadStreamException()
                         activity.runOnUiThread { if (running) listener.onScreens(layout) }
                     }
                     else -> input.skipFully(length)
@@ -264,8 +272,7 @@ class ScreenFeed(
             }
             val width = readShort(input)
             val height = readShort(input)
-            if (data.size < length) data = ByteArray(length + length / 4)
-            input.readFully(data, 0, length)
+            readImage(input, length)
             val frame = decode(length, width, height)
             if (frame != null) {
                 activity.runOnUiThread {
@@ -275,6 +282,18 @@ class ScreenFeed(
             }
             length = Integer.reverseBytes(input.readInt())
         }
+    }
+
+    // JPEG'i data'ya okur. Uzunluk bir ekran görüntüsü için olamayacak kadar büyükse bağlantı kesilir.
+    private fun readImage(input: DataInputStream, size: Int) {
+        if (size <= 0 || size > MAX_IMAGE_BYTES) throw BadStreamException()
+        if (data.size < size) data = ByteArray(minOf(size.toLong() + size / 4, MAX_IMAGE_BYTES.toLong()).toInt())
+        input.readFully(data, 0, size)
+    }
+
+    // Tuval bir ekrandan büyük olamaz: 8K'nın biraz üstü sınır, yoksa bitmap için bellek yetmez.
+    private fun checkCanvas(width: Int, height: Int) {
+        if (width <= 0 || height <= 0 || width.toLong() * height > MAX_CANVAS_PIXELS) throw BadStreamException()
     }
 
     private fun newCanvas(width: Int, height: Int) {
@@ -303,13 +322,18 @@ class ScreenFeed(
         if (target != null && running) listener.onScreenUpdated()
     }
 
-    // Havuzda yeterince büyük bir bitmap varsa JPEG onun belleğine çözülür.
+    // Havuzda yeterince büyük bir bitmap varsa JPEG onun belleğine çözülür. Resmin kendi boyutu önce okunur:
+    // bir ekrandan büyük resim çözülmez (bellek taşmasın).
     private fun decode(length: Int, width: Int, height: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, length, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        checkCanvas(bounds.outWidth, bounds.outHeight)
         val options = BitmapFactory.Options().apply {
             inMutable = true
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        val needed = width * height * 4
+        val needed = width.toLong() * height * 4
         synchronized(pool) {
             pool.firstOrNull { it.allocationByteCount >= needed }?.let {
                 pool.remove(it)
@@ -338,7 +362,7 @@ class ScreenFeed(
         fun short(at: Int) = (bytes[at].toInt() and 0xFF) or ((bytes[at + 1].toInt() and 0xFF) shl 8)
         val width = short(4)
         val height = short(6)
-        if (width == 0 || height == 0 || bytes.size < 8 + width * height * 4) return null
+        if (width == 0 || height == 0 || bytes.size < 8L + width.toLong() * height * 4) return null
         val colors = IntArray(width * height) { i ->
             val o = 8 + i * 4
             ((bytes[o + 3].toInt() and 0xFF) shl 24) or ((bytes[o + 2].toInt() and 0xFF) shl 16) or
@@ -370,6 +394,13 @@ class ScreenFeed(
     companion object {
         // Bilgisayardaki ScreenStream.Version ve imzalarıyla aynı olmalı.
         const val VERSION = 3
+
+        // Bozuk ya da kötü niyetli akışa karşı üst sınırlar.
+        private const val MAX_MESSAGE_BYTES = 64 * 1024 * 1024
+        private const val MAX_IMAGE_BYTES = 32 * 1024 * 1024
+        private const val MAX_CURSOR_BYTES = 1024 * 1024
+        private const val MAX_LAYOUT_BYTES = 64 * 1024
+        private const val MAX_CANVAS_PIXELS = 40_000_000L
         private val MAGIC2 = "KSC2".toByteArray(Charsets.US_ASCII)
         private val MAGIC3 = "KSC3".toByteArray(Charsets.US_ASCII)
         private const val SIZE = 1
@@ -411,11 +442,14 @@ class ScreenLayout(
     }
 
     companion object {
-        fun read(bytes: ByteArray): ScreenLayout {
+        // İçerik eksikse null.
+        fun read(bytes: ByteArray): ScreenLayout? {
             fun int(at: Int) = (bytes[at].toInt() and 0xFF) or ((bytes[at + 1].toInt() and 0xFF) shl 8) or
                 ((bytes[at + 2].toInt() and 0xFF) shl 16) or ((bytes[at + 3].toInt() and 0xFF) shl 24)
             fun short(at: Int) = (bytes[at].toInt() and 0xFF) or ((bytes[at + 1].toInt() and 0xFF) shl 8)
+            if (bytes.size < 18) return null
             val count = bytes[0].toInt() and 0xFF
+            if (bytes.size < 18 + count * 13) return null
             val screens = (0 until count).map { i ->
                 val at = 18 + i * 13
                 Screen(int(at), int(at + 4), short(at + 8), short(at + 10), bytes[at + 12].toInt() != 0)

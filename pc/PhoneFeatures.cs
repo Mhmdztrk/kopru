@@ -11,7 +11,7 @@ static class ShellLauncher
     public static void Open(string target)
     {
         var start = Elevation.IsElevated
-            ? new ProcessStartInfo("explorer.exe", $"\"{target}\"") { UseShellExecute = false }
+            ? new ProcessStartInfo(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"\"{target}\"") { UseShellExecute = false }
             : new ProcessStartInfo(target) { UseShellExecute = true };
         using var process = Process.Start(start);
     }

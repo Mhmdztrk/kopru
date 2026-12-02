@@ -56,7 +56,15 @@ class RemoteInputService : AccessibilityService() {
             "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
             "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
             "scroll" -> parts.getOrNull(1)?.toIntOrNull()?.let { scroll(it) }
-            "text" -> parts.getOrNull(1)?.let { type(String(Base64.decode(it, Base64.DEFAULT), Charsets.UTF_8)) }
+            "text" -> parts.getOrNull(1)?.let { encoded ->
+                val text = try {
+                    String(Base64.decode(encoded, Base64.DEFAULT), Charsets.UTF_8)
+                } catch (_: IllegalArgumentException) {
+                    // Bozuk yazı: yok sayılır.
+                    return
+                }
+                type(text)
+            }
             "key" -> when (parts.getOrNull(1)) {
                 "backspace" -> erase()
                 "enter" -> enter()
@@ -188,10 +196,14 @@ class RemoteInputService : AccessibilityService() {
 
         @Volatile private var active: RemoteInputService? = null
 
-        // Bilgisayardan gelen satır; servis kapalıysa yok sayılır.
+        // Bilgisayardan gelen satır; servis kapalıysa ya da bu bilgisayara telefonu fare ve klavyeyle kullanma izni
+        // verilmediyse yok sayılır (bkz. Grants). İzin bu arada kapatıldıysa ekrandaki imleç de kalkar.
         fun handle(line: String) {
             val service = active ?: return
-            service.main.post { service.handle(line) }
+            val allowed = Prefs(service).linkedGrants.remoteInput
+            service.main.post {
+                if (allowed) service.handle(line) else service.hideCursor()
+            }
         }
 
         fun isEnabled(context: Context): Boolean {

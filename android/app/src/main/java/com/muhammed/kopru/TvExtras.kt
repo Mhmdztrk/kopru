@@ -30,7 +30,9 @@ class TvExtras(private val activity: Activity, private val host: Host) {
 
         // Kumanda bağlıysa televizyonda bağlantı açtırır.
         fun launch(link: String): Boolean
-        fun pairApp()
+
+        // Köprü TV ile ekranda onaylanarak eşleşir (bkz. TvActivity.requestAppApproval).
+        fun approveApp()
         fun notConnected()
     }
 
@@ -53,7 +55,7 @@ class TvExtras(private val activity: Activity, private val host: Host) {
     private var draggingVolume = false
 
     init {
-        pairButton.setOnClickListener { host.pairApp() }
+        pairButton.setOnClickListener { host.approveApp() }
         activity.findViewById<View>(R.id.tvx_apps_refresh).setOnClickListener { loadApps() }
         activity.findViewById<View>(R.id.tvx_info_refresh).setOnClickListener { loadInfo() }
         activity.findViewById<View>(R.id.tvx_link_open).setOnClickListener { openLink() }

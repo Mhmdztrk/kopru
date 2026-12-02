@@ -47,6 +47,10 @@ sealed class Permissions
 
     // Ağdaki diğer Köprü'ler bu bilgisayarı görüp bağlantı isteği gönderebilir.
     public bool PeerDiscovery { get => _peerMessaging && _peerDiscovery; set => _peerDiscovery = value; }
+
+    // Fare geçerken pano da geçer: kapalıyken diğer bilgisayar buradaki panoyu isteyemez.
+    volatile bool _peerClipboardSync;
+    public bool PeerClipboardSync { get => _peerMessaging && _peerClipboardSync; set => _peerClipboardSync = value; }
 }
 
 record PhoneStatus(int Battery, bool Charging, string Network, int Signal);
@@ -119,6 +123,28 @@ sealed class SaveFolder(string defaultPath)
     // Ağ klasörlerinde boş yer bu yolla sorulamaz; yer yoksa yazarken anlaşılır.
     public static long FreeSpace(string path) =>
         path.StartsWith(@"\\") ? long.MaxValue : new DriveInfo(Path.GetPathRoot(path)!).AvailableFreeSpace;
+
+    // Gelen dosya önce hedefin yanında rastgele adlı yeni bir dosyaya yazılır, bitince yerine taşınır. Ad tahmin
+    // edilemediği ve dosya yeni açıldığı için önceden konmuş bir dosyanın (ya da bağlantının) üzerine yazılmaz.
+    public static FileStream CreatePartial(string target, out string partial)
+    {
+        partial = Path.Combine(Path.GetDirectoryName(target)!, $"{Path.GetRandomFileName()}.part");
+        return new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    }
+
+    // Başka cihazdan gelen dosya internetten indirilmiş gibi işaretlenir (Mark-of-the-Web): Windows açarken uyarır,
+    // Office korumalı görünümde açar. Desteklemeyen disklerde (FAT, ağ klasörü) işaretsiz kalır.
+    public static void MarkFromInternet(string path)
+    {
+        try
+        {
+            File.WriteAllText(path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            // İşaret konamadı; dosya yine de kaydedildi.
+        }
+    }
 }
 
 static class Folders
@@ -545,7 +571,30 @@ static class ClipboardBridge
         return content;
     }
 
-    public static void SetContent(ClipboardContent content) => RunOnSta(() =>
+    // Diğer bilgisayardan gelen resmin sınırları. Küçük bir PNG dosyası çok büyük bir resim olarak açılıp belleği
+    // doldurabilirdi: bayt sayısı ve PNG başlığındaki en-boy çözülmeden önce kontrol edilir.
+    public const int MaxImageBytes = 2_800_000;
+    const int MaxImageSide = 16_384;
+    const long MaxImagePixels = 40_000_000;
+
+    public static bool IsAcceptableImage(byte[] png)
+    {
+        ReadOnlySpan<byte> signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        if (png.Length is < 24 or > MaxImageBytes || !png.AsSpan(0, 8).SequenceEqual(signature) || !png.AsSpan(12, 4).SequenceEqual("IHDR"u8))
+            return false;
+        var width = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(16));
+        var height = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(20));
+        return width is > 0 and <= MaxImageSide && height is > 0 and <= MaxImageSide && (long)width * height <= MaxImagePixels;
+    }
+
+    public static void SetContent(ClipboardContent content)
+    {
+        if (content.Files is not { Length: > 0 } && content.Image is { } image && !IsAcceptableImage(image))
+            throw new ArgumentException("Resim çok büyük ya da okunamadı.");
+        RunOnSta(() => Fill(content));
+    }
+
+    static void Fill(ClipboardContent content)
     {
         if (content.Files is { Length: > 0 } files)
         {
@@ -563,7 +612,7 @@ static class ClipboardBridge
         {
             Forms.Clipboard.SetDataObject(content.Text, copy: true);
         }
-    });
+    }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern uint GetClipboardSequenceNumber();
@@ -585,6 +634,12 @@ static class ClipboardBridge
                 {
                     failure = e;
                     Thread.Sleep(50);
+                }
+                catch (Exception e) when (e is ArgumentException or OutOfMemoryException)
+                {
+                    // Bozuk resim (GDI+ bunu bellek hatası olarak da bildirir): bu iş parçacığında kalırsa program kapanırdı.
+                    failure = new ArgumentException("Resim okunamadı.", e);
+                    return;
                 }
             }
         });
@@ -638,7 +693,9 @@ sealed class FileBridge(Permissions permissions, CompanionHub companion)
         return sent;
     }
 
-    public async Task RunAsync(Stream stream, CancellationToken cancel)
+    // fromPeer: bağlanan eşleşmiş bir bilgisayar. Klasör (putpath) ve paylaşılan klasöre (putshare) sadece bilgisayarlar
+    // gönderir; telefonun anahtarıyla gelen bağlantı tek dosya gönderip önerileni alabilir.
+    public async Task RunAsync(Stream stream, bool fromPeer, CancellationToken cancel)
     {
         var input = new BufferedStream(stream, 16 * 1024);
         var line = await LineReader.ReadAsync(input, LineReader.SmallLimit * 8, cancel);
@@ -646,7 +703,8 @@ sealed class FileBridge(Permissions permissions, CompanionHub companion)
             return;
 
         var parts = line.Split(' ');
-        var uploadSize = parts is ["put" or "putpath" or "putshare", _, var sizeText] && long.TryParse(sizeText, out var size) && size >= 0 ? size : -1;
+        var commands = fromPeer ? new[] { "put", "putpath", "putshare" } : ["put"];
+        var uploadSize = parts is [var command, _, var sizeText] && commands.Contains(command) && long.TryParse(sizeText, out var size) && size >= 0 ? size : -1;
 
         if (parts is ["get", var shared] && _offers.TryGetValue(shared, out var offer) && offer.Shared)
             await SendAsync(stream, shared, cancel);
@@ -696,17 +754,22 @@ sealed class FileBridge(Permissions permissions, CompanionHub companion)
         string? fixedTarget = null, (string Key, string Title)? group = null)
     {
         var target = "";
+        var partial = "";
         var refusal = "";
         FileStream? opened = null;
         try
         {
             var folder = fixedTarget != null ? Path.GetDirectoryName(fixedTarget)! : Folders.Downloads.Prepare();
-            if (size < SaveFolder.FreeSpace(folder))
+            if (Elevation.Guards(folder))
+            {
+                refusal = Elevation.GuardedMessage;
+            }
+            else if (size < SaveFolder.FreeSpace(folder))
             {
                 target = fixedTarget ?? (relative
                     ? SaveFolder.UniqueRelativePath(folder, LineReader.DecodeText(encodedName) ?? "")
                     : SaveFolder.UniquePath(folder, SafeName(LineReader.DecodeText(encodedName))));
-                opened = File.Create(target + ".part");
+                opened = SaveFolder.CreatePartial(target, out partial);
             }
             else
             {
@@ -724,7 +787,6 @@ sealed class FileBridge(Permissions permissions, CompanionHub companion)
             return;
         }
 
-        var partial = target + ".part";
         var name = Path.GetFileName(target);
         var row = group is { } shared
             ? Transfers.Begin(shared.Title, name, outgoing: false, size, key: shared.Key)
@@ -748,6 +810,7 @@ sealed class FileBridge(Permissions permissions, CompanionHub companion)
                 }
             }
             File.Move(partial, target);
+            SaveFolder.MarkFromInternet(target);
             failure = null;
         }
         finally

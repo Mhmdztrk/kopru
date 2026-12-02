@@ -50,6 +50,131 @@
                 <TextView
                     style="@style/Note"
                     android:text="@string/settings_clipboard_note" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/data_pause_switch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/data_pause" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Seçili bilgisayarın izinleri: her bilgisayar için ayrı saklanır, yeni eklenen bilgisayarda hepsi kapalı başlar.
+             Açılınca Android izni ayrıca sorulur. -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/grants_card"
+            style="@style/Card">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/grants_title"
+                    style="@style/CardTitle" />
+
+                <TextView
+                    style="@style/Note"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/grants_note" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/data_calls_switch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/data_calls" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/data_sms_switch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/data_sms" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/data_sms_send_switch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/data_sms_send" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/data_contacts_switch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/data_contacts" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/grant_notifications_switch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/grant_notifications" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/grant_remote_input_switch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/grant_remote_input" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/data_wipe"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/data_wipe" />
+
+                <TextView
+                    android:id="@+id/data_result"
+                    style="@style/Note"
+                    android:visibility="gone" />
+
+                <TextView
+                    style="@style/CardTitle"
+                    android:layout_marginTop="16dp"
+                    android:text="@string/folder_share_title" />
+
+                <TextView
+                    android:id="@+id/folder_share_text"
+                    style="@style/Note"
+                    android:layout_marginTop="4dp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/folder_share_write"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/folder_share_write" />
+
+                <TextView
+                    android:id="@+id/folder_share_write_note"
+                    style="@style/Note"
+                    android:text="@string/folder_share_write_note" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/folder_share_choose"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:text="@string/folder_share_choose" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/folder_share_stop"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/folder_share_stop" />
+                </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -83,61 +208,6 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:text="@string/remote_input_open" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Arama, SMS ve rehber: hepsi kapalı başlar, açılınca Android izni ayrıca sorulur. -->
-        <com.google.android.material.card.MaterialCardView style="@style/Card">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
-
-                <TextView style="@style/CardTitle" android:text="@string/data_title" />
-
-                <TextView
-                    style="@style/Note"
-                    android:layout_marginTop="4dp"
-                    android:text="@string/data_note" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/data_calls_switch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/data_calls" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/data_pause_switch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/data_pause" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/data_sms_switch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/data_sms" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/data_contacts_switch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/data_contacts" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/data_wipe"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/data_wipe" />
-
-                <TextView
-                    android:id="@+id/data_result"
-                    style="@style/Note"
-                    android:visibility="gone" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -178,50 +248,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
-
-                <TextView style="@style/CardTitle" android:text="@string/folder_share_title" />
-
-                <TextView
-                    android:id="@+id/folder_share_text"
-                    style="@style/Note"
-                    android:layout_marginTop="4dp" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/folder_share_write"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/folder_share_write" />
-
-                <TextView
-                    android:id="@+id/folder_share_write_note"
-                    style="@style/Note"
-                    android:text="@string/folder_share_write_note" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:layout_marginBottom="16dp"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/folder_share_choose"
-                        style="@style/Widget.Material3.Button.TonalButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="@string/folder_share_choose" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/folder_share_stop"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/folder_share_stop" />
-                </LinearLayout>
 
                 <TextView style="@style/CardTitle" android:text="@string/settings_folder" />
 

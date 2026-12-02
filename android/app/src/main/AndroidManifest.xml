@@ -39,8 +39,12 @@
         </intent>
     </queries>
 
+    <!-- Yedekleme kapalı: eşleşme anahtarları, izinler ve kimlik dosyaları ne buluta ne yeni telefona taşınır. Android 12
+         ve sonrası allowBackup yerine dataExtractionRules'a, eskiler fullBackupContent'e bakar; ikisi de her şeyi dışarıda bırakır. -->
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/AppTheme"
@@ -115,13 +119,14 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- Paylaş menüsü: göndermeden önce sorulan pencere, arkası görünür. -->
         <activity
             android:name=".ShareReceiverActivity"
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="@string/app_name"
             android:noHistory="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            android:theme="@style/Translucent">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />

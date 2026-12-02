@@ -649,7 +649,7 @@ sealed class PcControl
 
     static void RunShutdown(string arguments, out int exitCode)
     {
-        using var process = Process.Start(new ProcessStartInfo("shutdown", arguments)
+        using var process = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), arguments)
         {
             CreateNoWindow = true,
             UseShellExecute = false,

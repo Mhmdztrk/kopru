@@ -26,7 +26,7 @@ class ScreenSession(
     private val socket: Socket,
     private val input: DataInputStream,
     private val capture: ScreenCapture,
-    private val token: String,
+    private val session: Sessions.Session,
 ) {
     private val output = BufferedOutputStream(socket.getOutputStream(), OUTPUT_BUFFER)
     private val inFlight = AtomicInteger()
@@ -56,6 +56,7 @@ class ScreenSession(
             return
         }
         output.flush()
+        session.startUse()
         TvState.viewerJoined()
         capture.viewerJoined()
         val reader = thread(name = "ekran-onay") { readRequests() }
@@ -86,8 +87,8 @@ class ScreenSession(
             }
             val now = SystemClock.uptimeMillis()
             if (now - checkedAt >= KEEPALIVE_MS) {
-                // Televizyonda "Kaldır" denen cihaz hemen kopar.
-                if (!Pairings.isKnown(context, token)) return
+                // Televizyonda "Kaldır" denen cihaz hemen kopar (Sessions.close bağlantıyı zaten kapatır).
+                if (!Pairings.isKnown(context, session.token)) return
                 checkedAt = now
             }
             if (capture.width != width || capture.height != height) {

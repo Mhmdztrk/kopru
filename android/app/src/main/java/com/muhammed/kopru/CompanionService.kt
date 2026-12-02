@@ -103,10 +103,11 @@ class CompanionService : Service() {
             running = true
             worker = thread(name = "bagli-kal") { connectLoop() }
             getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkWatch)
-            // Arama durumu: ayarlarda kapalıysa ya da izin yoksa yayın gelmez ya da yok sayılır.
+            // Arama durumu: ayarlarda kapalıysa ya da izin yoksa yayın gelmez ya da yok sayılır. Yayını sistem gönderir;
+            // başka uygulamalar bu alıcıya sahte arama bildiremesin.
             val filter = IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(callReceiver, filter, RECEIVER_EXPORTED)
+                registerReceiver(callReceiver, filter, RECEIVER_NOT_EXPORTED)
             } else {
                 registerReceiver(callReceiver, filter)
             }
@@ -199,6 +200,8 @@ class CompanionService : Service() {
                 connection = link
                 // Bağlanırken bilgisayar ya da yol değiştiyse eskisine bağlı kalınmasın.
                 if (prefs.activeComputer?.id != target || prefs.mode != mode) continue
+                // Telefonun verisi bu bilgisayarın izinlerine göre gider (bkz. Prefs.linkedGrants).
+                CompanionBus.computerId = target
                 CompanionBus.setConnected(true)
                 failures = 0
                 connectedAt = System.currentTimeMillis()
@@ -218,6 +221,7 @@ class CompanionService : Service() {
                 connection = null
                 if (CompanionBus.connected) showState(false)
                 CompanionBus.setConnected(false)
+                CompanionBus.computerId = null
             }
 
             if (running && !reconnectNow) {
@@ -304,7 +308,14 @@ class CompanionService : Service() {
             try {
                 while (true) {
                     val line = reader.readLine() ?: break
-                    handleLine(line)
+                    // Bozuk ya da beklenmeyen bir ileti servisi düşürmesin: o ileti atlanır.
+                    try {
+                        handleLine(line)
+                    } catch (_: JSONException) {
+                        // Bozuk JSON.
+                    } catch (_: RuntimeException) {
+                        // Beklenmeyen içerik.
+                    }
                 }
             } catch (_: IOException) {
                 // Bağlantı koptu.
@@ -343,14 +354,17 @@ class CompanionService : Service() {
         }
 
         when (command) {
-            "ring" -> main.post { startRinging() }
-            "ring-stop" -> main.post { stopRinging() }
-            "clip" -> main.post {
-                ClipboardSync.fromComputer = payload
-                setClipboard(payload)
+            "ring" -> onMain { startRinging() }
+            "ring-stop" -> onMain { stopRinging() }
+            // Bilgisayarın panosu ancak "Panoyu bilgisayarla eşitle" açıksa telefona geçer.
+            "clip" -> if (Prefs(this).autoClipboard) {
+                onMain {
+                    ClipboardSync.fromComputer = payload
+                    setClipboard(payload)
+                }
             }
             "url" -> showLink(payload)
-            "media" -> main.post { PhoneMedia.control(payload) }
+            "media" -> onMain { PhoneMedia.control(payload) }
             "reply" -> {
                 val json = try {
                     JSONObject(payload)
@@ -367,9 +381,21 @@ class CompanionService : Service() {
             "sms-threads", "sms-thread", "sms-send", "contacts" -> thread(name = "telefon-verisi", isDaemon = true) {
                 PhoneData.answer(this, command, payload)?.let { send(command, it) }
             }
-            "volume" -> payload.toIntOrNull()?.let { value -> main.post { PhoneMedia.setVolume(this, value) } }
+            "volume" -> payload.toIntOrNull()?.let { value -> onMain { PhoneMedia.setVolume(this, value) } }
             "file" -> offerFile(payload)
             "pcnotify" -> showComputerNotification(payload)
+        }
+    }
+
+    // Bilgisayardan gelen iletinin ana iş parçacığındaki işi. Hata verirse (örneğin Rahatsız Etmeyin'de ses düzeyi
+    // değiştirilemeyebilir) o iş atlanır, servis çalışmaya devam eder.
+    private fun onMain(work: () -> Unit) {
+        main.post {
+            try {
+                work()
+            } catch (_: RuntimeException) {
+                // Bu ileti yapılamadı.
+            }
         }
     }
 
@@ -437,16 +463,22 @@ class CompanionService : Service() {
     }
 
     private fun offerFile(payload: String) {
-        val json = JSONObject(payload)
-        val intent = Intent(this, FileTransferService::class.java)
-            .setAction(FileTransferService.ACTION_DOWNLOAD)
-            .putExtra(FileTransferService.EXTRA_ID, json.getString("id"))
-            .putExtra(FileTransferService.EXTRA_NAME, json.getString("name"))
-            .putExtra(FileTransferService.EXTRA_SIZE, json.getLong("size"))
-        // Bilgisayardaki "Telefonun dosyaları" penceresine bırakılan dosya: paylaşılan klasöre gider.
-        if (json.has("folder")) {
-            intent.putExtra(FileTransferService.EXTRA_FOLDER, json.getString("folder"))
-                .putExtra(FileTransferService.EXTRA_PATH, json.optString("path").ifEmpty { json.getString("name") })
+        val intent = try {
+            val json = JSONObject(payload)
+            val offer = Intent(this, FileTransferService::class.java)
+                .setAction(FileTransferService.ACTION_DOWNLOAD)
+                .putExtra(FileTransferService.EXTRA_ID, json.getString("id"))
+                .putExtra(FileTransferService.EXTRA_NAME, json.getString("name"))
+                .putExtra(FileTransferService.EXTRA_SIZE, json.getLong("size"))
+            // Bilgisayardaki "Telefonun dosyaları" penceresine bırakılan dosya: paylaşılan klasöre gider.
+            if (json.has("folder")) {
+                offer.putExtra(FileTransferService.EXTRA_FOLDER, json.getString("folder"))
+                    .putExtra(FileTransferService.EXTRA_PATH, json.optString("path").ifEmpty { json.getString("name") })
+            }
+            offer
+        } catch (_: JSONException) {
+            // Eksik ya da bozuk dosya bilgisi: dosya bilgisayarda kalır.
+            return
         }
         main.post {
             try {
@@ -457,19 +489,23 @@ class CompanionService : Service() {
         }
     }
 
-    // Sessiz moddayken de duyulsun diye alarm sesi kanalı kullanılır.
+    // Sessiz moddayken de duyulsun diye alarm sesi kanalı kullanılır. Ses açılamazsa telefon yine titrer.
     private fun startRinging() {
         if (player != null) return
         val tone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-        player = MediaPlayer().apply {
-            setAudioAttributes(
-                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build(),
-            )
-            setDataSource(this@CompanionService, tone)
-            isLooping = true
-            prepare()
-            start()
+        val sound = MediaPlayer()
+        player = sound
+        try {
+            sound.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
+            sound.setDataSource(this, tone)
+            sound.isLooping = true
+            sound.prepare()
+            sound.start()
+        } catch (_: IOException) {
+            // Zil sesi dosyası açılamadı.
+        } catch (_: RuntimeException) {
+            // Zil sesi yok ya da oynatıcı başlamadı.
         }
         vibrator().vibrate(VibrationEffect.createWaveform(longArrayOf(0, 600, 400), 0))
 
@@ -496,7 +532,11 @@ class CompanionService : Service() {
 
     private fun stopRinging() {
         player?.run {
-            stop()
+            try {
+                stop()
+            } catch (_: IllegalStateException) {
+                // Hiç başlamamıştı.
+            }
             release()
         }
         player = null
@@ -601,6 +641,9 @@ object CompanionBus {
 
     @Volatile var connected = false
         private set
+
+    // Sürekli bağlantının açık olduğu bilgisayar; bağlı değilken null.
+    @Volatile var computerId: String? = null
 
     // Son deneme başarısız oldu, az sonra yeniden denenecek.
     @Volatile var failed = false

@@ -20,6 +20,16 @@ sealed class PeerScreenWindow : Window
     const string Draw = "draw";
     const string Laser = "laser";
 
+    // Gelen iletilerin sınırları: bozuk ya da kötü niyetli bir uzunluk belleği dolduramasın. Ekran en çok 16384 piksel
+    // genişlikte ve 40 milyon piksel (8K'nın üstü), imleç en çok 256 piksel. Televizyon penceresi de bunları kullanır.
+    internal const int MaxPayload = 64 * 1024 * 1024;
+    const int MaxSide = 16_384;
+    const long MaxPixels = 40_000_000;
+    const int MaxCursorSide = 256;
+
+    internal static bool FitsScreen(int width, int height) =>
+        width is > 0 and <= MaxSide && height is > 0 and <= MaxSide && (long)width * height <= MaxPixels;
+
     // Bu tuşlar klavyenin genişletilmiş bölümünde: karşıda doğru tuş olarak algılansın diye işaretlenir.
     static readonly HashSet<int> ExtendedKeys = [0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2C, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0x6F, 0x90, 0xA3, 0xA5];
 
@@ -191,6 +201,8 @@ sealed class PeerScreenWindow : Window
                     _message.Text = ScreenDisabledText;
                     return;
                 }
+                if (length > MaxPayload)
+                    throw new InvalidDataException("Bozuk ileti");
                 var jpeg = new byte[length];
                 await stream.ReadExactlyAsync(jpeg, _closing.Token);
 
@@ -206,7 +218,7 @@ sealed class PeerScreenWindow : Window
                 await stream.ReadExactlyAsync(header, _closing.Token);
             }
         }
-        catch (Exception e) when (ComputerPeers.IsLinkFailure(e))
+        catch (Exception e) when (ComputerPeers.IsLinkFailure(e) || e is InvalidDataException)
         {
             if (!_closing.IsCancellationRequested)
                 _message.Text = $"{_peer.Name} ile bağlantı koptu. Pencereyi kapatıp yeniden açın.";
@@ -248,14 +260,21 @@ sealed class PeerScreenWindow : Window
         while (true)
         {
             await stream.ReadExactlyAsync(head, _closing.Token);
-            var payload = new byte[BinaryPrimitives.ReadInt32LittleEndian(head.AsSpan(1))];
+            var length = BinaryPrimitives.ReadInt32LittleEndian(head.AsSpan(1));
+            if (length is < 0 or > MaxPayload)
+                throw new InvalidDataException("Bozuk ileti");
+            var payload = new byte[length];
             await stream.ReadExactlyAsync(payload, _closing.Token);
             switch (head[0])
             {
                 case ScreenStream.SizeMessage:
-                    canvas = new WriteableBitmap(
-                        BinaryPrimitives.ReadUInt16LittleEndian(payload), BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(2)),
-                        96, 96, PixelFormats.Bgr32, null);
+                    if (payload.Length < 4)
+                        throw new InvalidDataException("Bozuk ileti");
+                    var screenWidth = BinaryPrimitives.ReadUInt16LittleEndian(payload);
+                    var screenHeight = BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(2));
+                    if (!FitsScreen(screenWidth, screenHeight))
+                        throw new InvalidDataException("Ekran boyu geçersiz");
+                    canvas = new WriteableBitmap(screenWidth, screenHeight, 96, 96, PixelFormats.Bgr32, null);
                     _surface.Width = canvas.PixelWidth;
                     _surface.Height = canvas.PixelHeight;
                     _screen.Source = canvas;
@@ -281,7 +300,7 @@ sealed class PeerScreenWindow : Window
                 case ScreenStream.CursorShapeMessage:
                     ShowCursorShape(payload);
                     break;
-                case ScreenStream.CursorMessage:
+                case ScreenStream.CursorMessage when payload.Length >= 5:
                     _cursorAt = (BinaryPrimitives.ReadInt16LittleEndian(payload), BinaryPrimitives.ReadInt16LittleEndian(payload.AsSpan(2)));
                     _cursorShown = payload[4] != 0;
                     PlaceCursor();
@@ -295,11 +314,13 @@ sealed class PeerScreenWindow : Window
 
     void ShowCursorShape(byte[] payload)
     {
-        _hotspot = (BinaryPrimitives.ReadUInt16LittleEndian(payload), BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(2)));
+        if (payload.Length < 8)
+            return;
         var width = BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(4));
         var height = BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(6));
-        if (width == 0 || height == 0 || payload.Length < 8 + width * height * 4)
+        if (width is 0 or > MaxCursorSide || height is 0 or > MaxCursorSide || payload.Length < 8 + width * height * 4)
             return;
+        _hotspot = (BinaryPrimitives.ReadUInt16LittleEndian(payload), BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(2)));
         var image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, payload[8..], width * 4);
         image.Freeze();
         _cursor.Source = image;
@@ -351,12 +372,15 @@ sealed class PeerScreenWindow : Window
 
     // Parça başlığı: x, y, en, boy (2'şer bayt, tuvaldeki yeri), JPEG uzunluğu (4), JPEG. JPEG yerinden küçükse büyütülür.
     // Televizyon penceresi de (Köprü TV aynı akışı gönderir) bunu kullanır.
+    // Uzunluklar iletinin dışına taşarsa ya da resim (JPEG başlığındaki boyuyla) sınırı aşarsa parça çözülmez.
     internal static List<(int X, int Y, int Width, int Height, byte[] Pixels)> DecodeParts(byte[] payload)
     {
         var parts = new List<(int, int, int, int, byte[])>();
+        if (payload.Length < 2)
+            return parts;
         var count = BinaryPrimitives.ReadUInt16LittleEndian(payload);
         var position = 2;
-        for (var i = 0; i < count; i++)
+        for (var i = 0; i < count && position + 12 <= payload.Length; i++)
         {
             var x = BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(position));
             var y = BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(position + 2));
@@ -364,10 +388,18 @@ sealed class PeerScreenWindow : Window
             var areaHeight = BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(position + 6));
             var length = BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(position + 8));
             position += 12;
+            if (length < 0 || length > payload.Length - position)
+                break;
             try
             {
                 using var memory = new MemoryStream(payload, position, length);
-                var frame = BitmapFrame.Create(memory, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                // Önce sadece başlık okunur; boyut uygunsa resim çözülür.
+                var frame = BitmapDecoder.Create(memory, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+                if (!FitsScreen(frame.PixelWidth, frame.PixelHeight) || areaWidth > 0 && areaHeight > 0 && !FitsScreen(areaWidth, areaHeight))
+                {
+                    position += length;
+                    continue;
+                }
                 BitmapSource image = new FormatConvertedBitmap(frame, PixelFormats.Bgr32, null, 0);
                 if (areaWidth > 0 && areaHeight > 0 && (image.PixelWidth != areaWidth || image.PixelHeight != areaHeight))
                     image = new TransformedBitmap(image, new ScaleTransform((double)areaWidth / image.PixelWidth, (double)areaHeight / image.PixelHeight));
@@ -389,6 +421,10 @@ sealed class PeerScreenWindow : Window
         try
         {
             using var memory = new MemoryStream(jpeg);
+            var header = BitmapDecoder.Create(memory, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+            if (!FitsScreen(header.PixelWidth, header.PixelHeight))
+                return null;
+            memory.Position = 0;
             var frame = BitmapFrame.Create(memory, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
             frame.Freeze();
             return frame;

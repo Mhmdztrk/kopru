@@ -53,7 +53,7 @@ static class TvDiscovery
             };
             var address = addresses.FirstOrDefault(text => IPAddress.TryParse(text, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork);
             if (address != null)
-                found[address] = new TvFound(string.IsNullOrWhiteSpace(name) ? $"Televizyon ({address})" : name, address);
+                found[address] = new TvFound(string.IsNullOrWhiteSpace(name) ? $"Televizyon ({address})" : PairCode.CleanName(name), address);
         }
 
         watcher.Added += (_, info) => Add(info.Properties);
@@ -104,7 +104,7 @@ static class TvDiscovery
         {
             if (found.ContainsKey(host) || !await IsOpenAsync(host, TvRemote.Port, cancel))
                 return;
-            found.TryAdd(host, new TvFound(await CastNameAsync(http, host, cancel) ?? $"Televizyon ({host})", host));
+            found.TryAdd(host, new TvFound(await CastNameAsync(http, host, cancel) is { } cast ? PairCode.CleanName(cast) : $"Televizyon ({host})", host));
         }));
     }
 

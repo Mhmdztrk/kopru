@@ -102,17 +102,20 @@ class TvIdentity private constructor(
     }
 }
 
-// Televizyonla TLS. Televizyonun sertifikası kendi imzalı ve önceden bilinmiyor: hepsi kabul edilir, eşleşmedeki
-// gizli değer zaten iki tarafın sertifikasına bağlı olduğu için araya giren biri kodu doğrulatamaz.
+// Televizyonla TLS. Televizyonun sertifikası kendi imzalı ve eşleşmeden önce bilinmiyor: eşleşmede hepsi kabul edilir,
+// eşleşmedeki gizli değer zaten iki tarafın sertifikasına bağlı olduğu için araya giren biri kodu doğrulatamaz.
+// Eşleşmede (ya da eski kayıtlarda ilk başarılı bağlantıda) görülen sertifikanın parmak izi saklanır; sonraki
+// bağlantılar sadece o sertifikaya güvenir (pin). Başka bir sertifika gelirse CertificateChangedException atılır.
 internal object TvTls {
     private const val CONNECT_TIMEOUT_MS = 5000
     private const val HANDSHAKE_TIMEOUT_MS = 8000
 
     // Televizyona ulaşılamazsa sıradan IOException, ulaşılıp TLS kurulamazsa HandshakeException atılır. Eşleşmemiş
     // telefonun sertifikasını televizyon el sıkışmada reddeder; bu bazen TLS uyarısı, bazen kopan bağlantı olarak gelir.
-    fun connect(identity: TvIdentity, host: String, port: Int): SSLSocket {
+    fun connect(identity: TvIdentity, host: String, port: Int, pin: String? = null): SSLSocket {
+        val trust = ServerPin(pin)
         val context = SSLContext.getInstance("TLS")
-        context.init(identity.keyManagers, arrayOf(AcceptAnyServer), null)
+        context.init(identity.keyManagers, arrayOf(trust), null)
         val raw = Socket()
         try {
             raw.tcpNoDelay = true
@@ -128,19 +131,34 @@ internal object TvTls {
             return socket
         } catch (e: IOException) {
             raw.close()
+            if (trust.changed) throw CertificateChangedException(e)
             throw HandshakeException(e)
         }
     }
 
     class HandshakeException(cause: IOException) : IOException("TLS kurulamadı", cause)
 
+    // Bu adresteki cihaz kayıtlı televizyonun sertifikasını göstermedi: başka bir cihaz olabilir, kumandayla yeniden
+    // eşleşmek gerekir.
+    class CertificateChangedException(cause: IOException) : IOException("Televizyonun sertifikası değişti", cause)
+
+    // pin yoksa her sertifika kabul edilir (eşleşme ve parmak izi henüz bilinmeyen eski kayıt); varsa sadece o.
     @android.annotation.SuppressLint("CustomX509TrustManager", "TrustAllX509TrustManager")
-    private object AcceptAnyServer : X509TrustManager {
+    private class ServerPin(private val pin: String?) : X509TrustManager {
+        @Volatile var changed = false
+
         override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
             throw CertificateException("İstemci sertifikası beklenmiyor")
         }
 
-        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+            if (pin == null) return
+            val certificate = chain?.firstOrNull() ?: throw CertificateException("Sertifika yok")
+            if (fingerprintOf(certificate) != pin) {
+                changed = true
+                throw CertificateException("Televizyonun sertifikası değişti")
+            }
+        }
 
         override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
     }
@@ -159,6 +177,10 @@ class TvPairing(
 
     private var socket: SSLSocket? = null
     private var serverCertificate: X509Certificate? = null
+
+    // Eşleşmede görülen televizyon sertifikasının parmak izi: eşleşince saklanır, kumanda sonra sadece ona güvenir.
+    val serverFingerprint: String?
+        get() = serverCertificate?.let(::fingerprintOf)
 
     fun start() {
         val open = TvTls.connect(identity, host, port)
@@ -282,13 +304,16 @@ class TvPairing(
 
 // Kumanda oturumu. Televizyon her 5 saniyede bir yoklar, yanıt verilir. Bağlantı koparsa sessizce yeniden kurulur.
 // Dinleyici arka plan iş parçacığından çağrılır.
+// pin: televizyonun saklanan sertifika parmak izi. Başka sertifika gelirse bağlanılmaz (CERTIFICATE_CHANGED). Yoksa
+// (eski kayıt) ilk başarılı bağlantıdaki sertifika onRemoteCertificate ile bildirilir ve saklanır.
 class TvRemote(
     private val identity: TvIdentity,
     private val host: String,
     private val listener: Listener,
     private val port: Int = TvKeys.REMOTE_PORT,
+    @Volatile private var pin: String? = null,
 ) {
-    enum class State { CONNECTING, CONNECTED, UNREACHABLE, NEEDS_PAIRING }
+    enum class State { CONNECTING, CONNECTED, UNREACHABLE, NEEDS_PAIRING, CERTIFICATE_CHANGED }
 
     class Info(val on: Boolean, val app: String, val volume: Int, val volumeMax: Int, val muted: Boolean)
 
@@ -296,6 +321,9 @@ class TvRemote(
         fun onRemoteState(state: State)
 
         fun onRemoteInfo(info: Info)
+
+        // Parmak izi bilinmeyen televizyona ilk kez bağlanıldı: bundan sonra sadece bu sertifikaya güvenilir.
+        fun onRemoteCertificate(fingerprint: String) {}
     }
 
     @Volatile private var running = false
@@ -391,8 +419,9 @@ class TvRemote(
             sawConfigure = false
             var handshaken = false
             var refused = false
+            var changed = false
             try {
-                val open = TvTls.connect(identity, host, port)
+                val open = TvTls.connect(identity, host, port, pin)
                 handshaken = true
                 if (!running) {
                     open.close()
@@ -402,6 +431,9 @@ class TvRemote(
                 socket = open
                 writer = Executors.newSingleThreadExecutor()
                 session(open)
+            } catch (_: TvTls.CertificateChangedException) {
+                // Kayıtlı televizyonun sertifikası değil: tuş ve yazı gönderilmez, kullanıcı yeniden eşleşmeli.
+                changed = true
             } catch (_: TvTls.HandshakeException) {
                 refused = true
             } catch (_: SSLException) {
@@ -423,6 +455,11 @@ class TvRemote(
                 socket = null
             }
             if (!running) return
+            if (changed) {
+                running = false
+                listener.onRemoteState(State.CERTIFICATE_CHANGED)
+                return
+            }
             if (sawConfigure) delay = FIRST_RETRY_MS
             refusals = if (refused) refusals + 1 else 0
             // Televizyon yeniden başlarken de bir kez böyle olabilir: iki kez üst üste olursa eşleşme istenir.
@@ -476,6 +513,7 @@ class TvRemote(
                 on = message.message(START)?.number(1) == 1L
                 if (!connected) {
                     connected = true
+                    learnCertificate(open)
                     listener.onRemoteState(State.CONNECTED)
                 }
                 publish()
@@ -523,6 +561,16 @@ class TvRemote(
     }
 
     private fun publish() = listener.onRemoteInfo(Info(on, app, volume, volumeMax, muted))
+
+    // Televizyon bu telefonu tanıdı ve oturum başladı: parmak izi henüz bilinmiyorsa bu sertifikanınki saklanır.
+    // Bu oturumdaki yeniden bağlanmalar da artık ona göre doğrulanır.
+    private fun learnCertificate(open: SSLSocket) {
+        if (pin != null) return
+        val certificate = open.session.peerCertificates.firstOrNull() as? X509Certificate ?: return
+        val fingerprint = fingerprintOf(certificate)
+        pin = fingerprint
+        listener.onRemoteCertificate(fingerprint)
+    }
 
     companion object {
         // PING 1 | KEY 2 | IME 4 | POWER 32 | VOLUME 64 | APP_LINK 512.

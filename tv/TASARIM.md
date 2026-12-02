@@ -8,7 +8,7 @@ There are three parts and two independent channels:
 
 | Part | Folder | Package / project | Version |
 |---|---|---|---|
-| TV app "Köprü TV" | `Köprü/tv` (separate Gradle project) | `app.kopru.tv` (code package `com.muhammed.kopru.tv`) | 1.0, versionCode 1 |
+| TV app "Köprü TV" | `Köprü/tv` (separate Gradle project) | `app.kopru.tv` (code package `com.muhammed.kopru.tv`) | 1.3, versionCode 4 |
 | Phone app | `Köprü/android` (`:app`) | `app.kopru` (code package `com.muhammed.kopru`) | 4.28, versionCode 33 |
 | PC app | `Köprü/pc` | `Kopru.csproj` | 4.27.0 |
 
@@ -86,20 +86,32 @@ No client certificate on this channel.
 
 **Hello** (same layout as the PC's `LinkProtocol`): ASCII kind (4 bytes) + int32 LE + u8 token length + token bytes.
 
-**Pairing — kind `TPAR`:** int32 = 1, token field = the 6-digit code (ASCII digits) the TV app shows on its screen.
-Then the client sends u8 name length + UTF-8 device name (≤ 64 bytes).
-TV answers one byte: `1` = OK followed by u8 length + token (32 lowercase hex chars, ASCII); `2` = wrong code;
-`3` = too many wrong tries (TV made a new code). Then the TV closes. The client saves token + the fingerprint of the
-certificate seen on this connection (trust on first use).
+**Network rules (Köprü TV 1.3):** only other devices on the home network may connect. Connections from loopback, from
+one of the TV's own addresses (another app on the TV, a tunnel) or from a non-local address (anything outside
+10/8, 172.16/12, 192.168/16, 169.254/16, fe80::/10, fc00::/7) are closed before the hello is read. At most 16
+connections in total and 4 per source address. A connection that has not finished its hello within 10 s (for `TAP2`:
+also the reveal) is closed by a timer, not only by the read timeout.
 
-**Pairing by approval — kind `TAPR` (Köprü TV 1.1, phone 4.31, PC 4.31):** int32 = 1, token field = the client's
-random nonce (16–64 chars, `A-Za-z0-9-_`), then u8 name length + UTF-8 name as in `TPAR`. Köprü TV shows
-"<name> bu televizyonun ekranını görmek istiyor", a 6-digit number and İzin ver / Reddet (İzin ver focused) on its main
-screen, in place of the code. Number = same formula as the PC's `ComputerPeers.VerificationCode(tvFingerprint, nonce)`;
-the client computes it from the certificate it sees, so a device in the middle cannot show the same number.
-Answer: `1` + u8 length + token (accepted), `4` (rejected or 2 minutes passed), `5` (another request is waiting).
-If the client closes the connection the request disappears from the TV screen. Köprü TV 1.0 closes without a reply:
-clients then fall back to `TPAR` (ask for the code). Clients send `koprutv://pair` first so the main screen is open.
+**Pairing — kind `TAP2` (Köprü TV 1.3, phone/PC 4.33):** the authoritative description, values and test vectors are in
+`docs/eslesme.md`. In short: hello token field = commit (SHA-256 of the client's nonce, 64 lowercase hex), then
+u8 length + UTF-8 name. TV → `[6][u8 n][nonceS]`, or `[5]` busy, or `[7]` pairing closed. Client → `[u8 n][nonceC]`;
+the TV closes if the commit does not match, otherwise shows name, source IP and the number
+`sayı(fpTV, "", nonceC, nonceS)` and answers `[1][u8 n][token]` (İzin ver) or `[4]` (Reddet / 2 minutes).
+- `TAP2` is accepted only while Köprü TV's main screen is in front or within 2 minutes after `koprutv://pair`; else `[7]`.
+- One request at a time; after a shown request ends no request is accepted for 3 s; a rejected (or timed-out) source
+  address is refused for 60 s (all `[5]`).
+- Approval panel: Reddet focused; İzin ver disabled for the first 2 s; both buttons ignore touch events (only remote
+  keys work), so a paired controller cannot approve with injected taps; a click only answers the request on screen.
+  The text says the device wants to watch and control the TV; a warning shows if the name equals a paired device's.
+- Name cleaning: drop Unicode Cc/Cf/Zl/Zp, collapse spaces, max 40 characters, empty → "Adsız cihaz".
+- `TPAR` (6-digit code on screen) and `TAPR` (client-chosen nonce) were removed in 1.3; older phones/PCs (before 4.33)
+  cannot pair with Köprü TV 1.3. Already paired devices keep working.
+
+**Sessions:** every open `TSCR`/`TPTR`/`TCMD` connection is registered under its token. "Kaldır" on the TV closes them
+at once; `TSCR` and `TPTR` also re-check the token at least every 2 s. While a `TPTR` (control) or streaming `TSCR`
+(watch) session is open, the TV shows "<ad> bu televizyonu yönetiyor" / "<ad> bu televizyonun ekranını izliyor" in
+a small corner label (accessibility overlay of `PointerService`); when that service is off, a new viewer is
+announced once with a Toast.
 
 **Pointer ("telefondan fare") — kind `TPTR` (Köprü TV 1.2, phone 4.32):** int32 = 1, token = the saved token.
 Köprü TV draws a cursor and taps through its accessibility service `PointerService` (the user enables it once in the
@@ -112,6 +124,7 @@ byte. Then the client writes `[type u8][payload]`, numbers little endian, no rep
 - 4 scroll: i16 dx, i16 dy notches in finger direction (content follows the finger); one notch swipes 1/6 of the
   TV screen's short side from the cursor
 - 7 tap at: u16 x, u16 y, 0..65535 across the whole TV screen (used when tapping the screen view)
+The TV reads with a 2 s timeout to re-check the token; 60 s without any byte still closes the connection.
 The cursor appears at the centre on first use and hides after 4 s without commands. If the service is turned off the
 TV closes the connection; the client reconnects and sees `2`.
 
@@ -144,14 +157,15 @@ Good token → TV writes `KSC3`, then KSC3 messages `[type u8][len i32 LE][paylo
 
 **App links handled by Köprü TV** (sent by controllers through the remote protocol's app-link message):
 - `koprutv://open` — start the Köprü TV background service (server on 8775) and close immediately, no UI change.
-- `koprutv://share` — show Android's screen-capture permission dialog on the TV; after "Start now" sharing runs in the
+- `koprutv://share` — show Android's screen-capture permission dialog on the TV (at most once per 30 s from links;
+  the button on Köprü TV's own screen is not limited); after "Start now" sharing runs in the
   background and the TV returns to what it showed before. Controllers send this automatically once per screen-view
   session when they get DISABLED, and tell the user: "TV'de izin penceresi açıldı. Kumandadan 'Şimdi başlat'ı seçip
   Tamam'a basın." (the remote pad stays usable meanwhile).
-- `koprutv://pair` — open Köprü TV's main screen, which shows the 6-digit pairing code.
+- `koprutv://pair` — open Köprü TV's main screen and accept `TAP2` requests for the next 2 minutes.
 
 **Controller screen-view flow:**
-1. Not paired with Köprü TV → show "Köprü TV ile eşleş" → send `koprutv://pair`, ask for the 6-digit code → `TPAR`.
+1. Not paired with Köprü TV → show "Köprü TV ile eşleş" → send `koprutv://pair`, then `TAP2` (number on both screens).
 2. Connect `TSCR`. Connection refused / timeout → send `koprutv://open`, retry after 3 s; still failing → "Köprü TV bu
    televizyonda kurulu değil ya da kapalı."
 3. DISABLED → send `koprutv://share` once, show the hint above, keep retrying.

@@ -635,6 +635,7 @@
                                 <Button x:Name="CopyPeerCodeButton" DockPanel.Dock="Right" Margin="8,0,0,0" Content="Kodu kopyala" Click="OnCopyPeerCode" />
                                 <TextBox x:Name="OwnPeerCode" IsReadOnly="True" AutomationProperties.Name="Bu bilgisayarın kodu" />
                             </DockPanel>
+                            <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="Kod tek bir bilgisayarı eklemeye yarar, kullanılınca yenisi çıkar. Sadece eklemek istediğiniz bilgisayara verin." />
                             <TextBlock Style="{StaticResource Heading}" Margin="0,14,0,10" Text="Diğer bilgisayarın kodunu yapıştırın" />
                             <DockPanel>
                                 <Button x:Name="PeerAddButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Content="Ekle" Click="OnAddPeer" />
@@ -843,6 +844,14 @@
                                 <TextBlock x:Name="BluetoothState" FontWeight="SemiBold" TextWrapping="Wrap" />
                                 <TextBlock x:Name="BluetoothSteps" Style="{StaticResource Note}" Margin="0,6,0,12" LineHeight="22" />
                                 <Button HorizontalAlignment="Left" Content="Bluetooth ayarlarını aç" Click="OnOpenBluetoothSettings" />
+                                <TextBlock Style="{StaticResource Heading}" Margin="0,16,0,4" Text="İzin verilen cihazlar" />
+                                <TextBlock Style="{StaticResource Note}"
+                                           Margin="0,0,0,8"
+                                           Text="Windows'ta eşleşmiş bir cihaz Köprü'ye ilk kez bağlanırken burada sorulur. Listeden kaldırılan cihaz bir sonraki bağlanışında yeniden sorulur." />
+                                <ListBox x:Name="BluetoothDeviceList"
+                                         MaxHeight="160"
+                                         AutomationProperties.Name="Bluetooth ile bağlanmasına izin verilen cihazlar" />
+                                <Button Margin="0,8,0,0" HorizontalAlignment="Left" Content="Seçileni kaldır" Click="OnRemoveBluetoothDevice" />
                             </StackPanel>
                         </Border>
 
@@ -877,6 +886,8 @@
                                                    Margin="0,6,0,12"
                                                    Text="Telefondaki uygulamada &quot;Kodu tara&quot;ya basın. Uygulama yoksa kodu kamerayla okutup tarayıcıdan bağlanın; sertifika uyarısında &quot;Gelişmiş&quot;ten devam edin." />
                                         <Button x:Name="CopyButton" HorizontalAlignment="Left" Content="Adresi kopyala" Click="OnCopyAddress" />
+                                        <Button HorizontalAlignment="Left" Margin="0,8,0,0" Content="Tüm eşleşmeleri sıfırla" Click="OnResetPairings" />
+                                        <TextBlock x:Name="ResetResult" Style="{StaticResource HideWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,8,0,0" />
                                     </StackPanel>
                                 </Grid>
 
@@ -995,6 +1006,9 @@
                                           Content="Windows açılınca arka planda başlat"
                                           Checked="OnStartupChanged"
                                           Unchecked="OnStartupChanged" />
+                                <Border x:Name="StartupWarning" Style="{StaticResource Warning}" Margin="0,8,0,4">
+                                    <TextBlock x:Name="StartupWarningText" TextWrapping="Wrap" />
+                                </Border>
                                 <CheckBox x:Name="CloseToTrayBox"
                                           Margin="0,8,0,0"
                                           Content="Pencere kapatılınca saatin yanında çalışmaya devam et"

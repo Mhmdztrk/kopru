@@ -23,6 +23,10 @@ sealed partial class MainWindow
         _server.Peers.MessageReceived += (peer, text) => Dispatcher.BeginInvoke(() =>
             _tray.ShowHint(Limit(peer.Name, MaxHintTitle), Limit(text, MaxHintText)));
 
+        // 4.33'ten önceki eşleşmeler artık çalışmıyor: kullanıcı yeniden eşleşsin diye bir kez söylenir.
+        if (_server.Peers.Computers.Any(peer => peer.Outdated))
+            _tray.ShowHint("Bilgisayarlarla yeniden eşleşin", "Güvenlik güncellemesiyle bilgisayarlar arası eşleşme değişti. Bilgisayarlar bölümünde eski eşleşmeleri silip yeniden ekleyin.");
+
         // Karşı bilgisayar açık mı? Sadece bu bölüm görünürken sorulur.
         var check = new DispatcherTimer { Interval = PeerCheckInterval };
         check.Tick += (_, _) => _ = CheckSelectedPeerAsync();
@@ -43,6 +47,8 @@ sealed partial class MainWindow
     {
         var hub = _server.Peers;
         _shownPeers = hub.Version;
+        // Koddaki davet anahtarı tek kullanımlık: biri kullanınca yeni kod gösterilir.
+        OwnPeerCode.Text = hub.OwnCode;
 
         var peers = hub.Computers;
         var selected = SelectedPeer?.Fingerprint;
@@ -90,6 +96,12 @@ sealed partial class MainWindow
     {
         if (_checkingPeer || !IsVisible || PeersPage.Visibility != Visibility.Visible || SelectedPeer is not { } peer)
             return;
+        if (peer.Outdated)
+        {
+            PeerState.Text = "Yeniden eşleşin";
+            PeerResult.Text = ComputerPeers.OutdatedMessage;
+            return;
+        }
 
         _checkingPeer = true;
         var reachable = await _server.Peers.IsReachableAsync(peer);
@@ -184,14 +196,24 @@ sealed partial class MainWindow
         if (SelectedPeer is not { } peer)
             return;
         var answer = MessageBox.Show(
-            this, $"{peer.Name} listeden ve yazışmaları silinsin mi? Yeniden eklemek için kodu tekrar yapıştırmanız gerekir.",
+            this, $"{peer.Name} listeden ve yazışmaları silinsin mi? Ona verilen anahtar da silinir, buraya açık bağlantıları kesilir. Yeniden eklemek için yeniden eşleşmeniz gerekir.",
             AppTitle, MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer != MessageBoxResult.Yes)
             return;
+        ForgetPeer(peer.Fingerprint);
         _server.Peers.Remove(peer.Fingerprint);
-        _settings.PeerMacs.Remove(peer.Fingerprint);
-        _settings.PeerLayout.RemoveAll(entry => entry.Fingerprint == peer.Fingerprint);
         SaveLayout();
+    }
+
+    // Silinen bilgisayarın buradaki izleri: uyandırma adresi, düzendeki yeri, açık pencereleri ve dinlenen sesi.
+    void ForgetPeer(string fingerprint)
+    {
+        _settings.PeerMacs.Remove(fingerprint);
+        _settings.PeerLayout.RemoveAll(entry => entry.Fingerprint == fingerprint);
+        foreach (var window in _peerWindows.Where(entry => entry.Key.EndsWith(fingerprint, StringComparison.Ordinal)).Select(entry => entry.Value).ToList())
+            window.Close();
+        if (_listening?.Fingerprint == fingerprint)
+            StopListening();
     }
 
     void OnPeerMessageKeyDown(object sender, KeyEventArgs e)

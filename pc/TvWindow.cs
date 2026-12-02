@@ -18,7 +18,9 @@ sealed class TvWindow : Window
 {
     const string YouTubeLink = "https://www.youtube.com";
     const string NetflixLink = "https://www.netflix.com/title";
-    const int MaxPayload = 64 * 1024 * 1024;
+    const int MaxPayload = PeerScreenWindow.MaxPayload;
+    static readonly TimeSpan TvStartWait = TimeSpan.FromSeconds(1);
+    const int TvStartAttempts = 5;
     static readonly TimeSpan ScreenRetry = TimeSpan.FromSeconds(2);
     static readonly TimeSpan StartWait = TimeSpan.FromSeconds(3);
     static readonly TimeSpan MissingRetry = TimeSpan.FromSeconds(5);
@@ -54,11 +56,11 @@ sealed class TvWindow : Window
     readonly Image _screen = new() { Stretch = Stretch.Uniform };
     readonly TextBlock _message = new() { Foreground = Brushes.White, FontSize = 15, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, MaxWidth = 480, Margin = new Thickness(24), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     readonly Border _tvPairPanel = new() { CornerRadius = new CornerRadius(8), Padding = new Thickness(20), MaxWidth = 460, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
-    readonly TextBox _tvCode = new() { MaxLength = 6, Width = 120, FontSize = 18, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
-    readonly Button _tvPairButton;
-    readonly Button _tvShowCodeButton;
     readonly Button _tvApproveButton;
+    readonly Button _tvSameButton;
+    readonly TextBlock _tvNumber = new() { FontSize = 34, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 8), Visibility = Visibility.Collapsed };
     CancellationTokenSource? _approving;
+    TaskCompletionSource<bool>? _tvConfirmed;
     readonly TextBlock _tvPairResult = PeerLook.Note();
 
     readonly TextBlock _remoteState = new() { FontWeight = FontWeights.SemiBold, FontSize = 15, TextWrapping = TextWrapping.Wrap };
@@ -87,35 +89,24 @@ sealed class TvWindow : Window
         // Ekran ve üstünde durum yazısı ya da Köprü TV eşleşmesi.
         RenderOptions.SetBitmapScalingMode(_screen, BitmapScalingMode.HighQuality);
         _tvPairPanel.SetResourceReference(Border.BackgroundProperty, "ApplicationBackgroundBrush");
-        _tvPairButton = PeerLook.Button("Kodla eşleş", (_, _) => PairTv());
-        _tvShowCodeButton = PeerLook.Button("Köprü TV'yi televizyonda aç", (_, _) => ShowTvCode());
         _tvApproveButton = PeerLook.Button("Köprü TV ile eşleş", (_, _) => ApproveTv(), primary: true);
-        _tvApproveButton.HorizontalAlignment = HorizontalAlignment.Left;
-        _tvApproveButton.Margin = new Thickness(0, 0, 0, 8);
-        _tvCode.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Enter)
-                PairTv();
-        };
+        _tvSameButton = PeerLook.Button("Sayılar aynı", (_, _) => ConfirmTvNumber());
+        _tvSameButton.Visibility = Visibility.Collapsed;
+        var tvButtons = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+        tvButtons.Children.Add(_tvSameButton);
+        tvButtons.Children.Add(_tvApproveButton);
         var tvPair = new StackPanel();
         tvPair.Children.Add(PeerLook.Heading("Televizyonun ekranını görmek için"));
         tvPair.Children.Add(new TextBlock
         {
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 12),
-            Text = "Televizyona Köprü TV uygulamasını kurun ve bir kez eşleşin. \"Köprü TV ile eşleş\"e basınca televizyonda onay çıkar; orada da aynı sayı görünüyorsa kumandayla İzin ver'e basın.",
+            Text = "Televizyona Köprü TV uygulamasını kurun ve bir kez eşleşin. \"Köprü TV ile eşleş\"e basınca Köprü TV televizyonda açılır ve onay sorar. İki ekranda aynı sayı görünüyorsa televizyonda kumandayla İzin ver'e, burada Sayılar aynı'ya basın.",
         });
-        tvPair.Children.Add(_tvApproveButton);
+        AutomationProperties.SetName(_tvNumber, "İki ekranda görünmesi gereken sayı");
+        tvPair.Children.Add(_tvNumber);
+        tvPair.Children.Add(tvButtons);
         tvPair.Children.Add(_tvPairResult);
-        tvPair.Children.Add(PeerLook.Note("Eski Köprü TV sürümü onay yerine kod ister: Köprü TV'yi açıp ekrandaki 6 haneli kodu aşağıya yazın."));
-        _tvShowCodeButton.Margin = new Thickness(0, 8, 0, 0);
-        _tvShowCodeButton.HorizontalAlignment = HorizontalAlignment.Left;
-        tvPair.Children.Add(_tvShowCodeButton);
-        var tvCodeRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
-        AutomationProperties.SetName(_tvCode, "Köprü TV eşleşme kodu");
-        tvCodeRow.Children.Add(_tvCode);
-        tvCodeRow.Children.Add(_tvPairButton);
-        tvPair.Children.Add(tvCodeRow);
         _tvPairPanel.Child = tvPair;
 
         var stage = new Grid { Background = new SolidColorBrush(Color.FromRgb(0x10, 0x10, 0x10)), ClipToBounds = true };
@@ -185,8 +176,13 @@ sealed class TvWindow : Window
         PreviewKeyDown += OnKeyDown;
         Closed += (_, _) => Shutdown();
 
-        _remote = new TvRemote(entry.Host);
+        _remote = new TvRemote(entry.Host, entry.RemoteFingerprint);
         _remote.Changed += () => Dispatcher.BeginInvoke(ShowRemote);
+        _remote.Pinned += fingerprint => Dispatcher.BeginInvoke(() =>
+        {
+            _entry = _entry with { RemoteFingerprint = fingerprint };
+            _save(_entry);
+        });
         ShowRemote();
         _remote.Start();
 
@@ -307,12 +303,15 @@ sealed class TvWindow : Window
         {
             TvLink.Ready => status.IsOn ? "Bağlı" : "Bağlı · televizyon bekleme modunda",
             TvLink.NeedsPairing => "Eşleşme gerekiyor",
+            TvLink.IdentityChanged => "Televizyonun kimliği değişti; kumandayı yeniden eşleştirin",
             TvLink.Unreachable => "Televizyona ulaşılamıyor",
             _ => "Bağlanılıyor…",
         };
         var details = new List<string>();
         if (status.Link == TvLink.Unreachable)
             details.Add("Televizyon açık ve bu bilgisayarla aynı ağda mı? Yeniden deneniyor.");
+        if (status.Link == TvLink.IdentityChanged)
+            details.Add("Bu adreste eşleşilen televizyon değil, başka bir cihaz cevap veriyor (televizyon sıfırlanmış ya da modem adresi başka cihaza vermiş olabilir). Güvenlik için tuşlar gönderilmez. Televizyonunuzsa eşleşmeyi yeniden başlatın.");
         if (status.Link == TvLink.Ready && status.IsOn && status.App.Length > 0)
             details.Add($"Açık uygulama: {AppNames.GetValueOrDefault(status.App, status.App)}");
         if (status.Link == TvLink.Ready && status.VolumeMax > 0)
@@ -320,9 +319,8 @@ sealed class TvWindow : Window
         _remoteDetail.Text = string.Join("\n", details);
         _remoteDetail.Margin = new Thickness(0, details.Count > 0 ? 4 : 0, 0, 0);
 
-        _remotePair.Visibility = status.Link == TvLink.NeedsPairing || _pairing != null ? Visibility.Visible : Visibility.Collapsed;
+        _remotePair.Visibility = status.Link is TvLink.NeedsPairing or TvLink.IdentityChanged || _pairing != null ? Visibility.Visible : Visibility.Collapsed;
         _controls.IsEnabled = status.Link == TvLink.Ready;
-        _tvShowCodeButton.IsEnabled = status.Link == TvLink.Ready;
     }
 
     async void StartRemotePairing()
@@ -361,6 +359,10 @@ sealed class TvWindow : Window
             switch (await pairing.FinishAsync(_remoteCode.Text, _closing.Token))
             {
                 case TvPairing.Result.Paired:
+                    // Kumanda bundan sonra sadece bu sertifikayla konuşur.
+                    _entry = _entry with { RemoteFingerprint = pairing.ServerFingerprint };
+                    _save(_entry);
+                    _remote.Pin(pairing.ServerFingerprint);
                     EndRemotePairing("");
                     _remote.Resume();
                     _status.Text = "Televizyonla eşleşildi.";
@@ -395,7 +397,7 @@ sealed class TvWindow : Window
     static bool IsLinkFailure(Exception e) =>
         LinkProtocol.IsDisconnect(e) || e is AuthenticationException or InvalidDataException;
 
-    // Köprü TV eşleşmesi: kod Köprü TV'nin ekranında yazar. "Köprü TV'yi televizyonda aç" onu kumandayla açar.
+    // Köprü TV eşleşmesi: onay Köprü TV'nin ekranında çıkar, Köprü TV kumandayla televizyonda açtırılır.
     void ShowTvPairing(string? reason)
     {
         _screenRunning = false;
@@ -404,14 +406,8 @@ sealed class TvWindow : Window
         _tvPairPanel.Visibility = Visibility.Visible;
     }
 
-    async void ShowTvCode()
-    {
-        _tvPairResult.Text = await _remote.LaunchAsync(KopruTv.PairLink)
-            ? "Köprü TV televizyonda açılıyor; kod ekranında görünecek."
-            : "Kumanda bağlı değil. Köprü TV'yi televizyonda kendiniz açın.";
-    }
-
-    // Kod yazmadan eşleşme: Köprü TV televizyonda açılır, ekranında onay çıkar. Basılıyken düğme Vazgeç olur.
+    // Kod yazmadan eşleşme (TAP2): Köprü TV televizyonda açılır, iki ekranda aynı sayı görünür. Televizyonda kumandayla
+    // İzin ver'e, burada Sayılar aynı'ya basılınca eşleşilir. Basılıyken düğme Vazgeç olur.
     async void ApproveTv()
     {
         if (_approving != null)
@@ -421,26 +417,27 @@ sealed class TvWindow : Window
         }
         using var approving = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
         _approving = approving;
+        var confirmed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _tvConfirmed = confirmed;
         _tvApproveButton.Content = "Vazgeç";
-        _tvPairResult.Text = "Köprü TV'ye bağlanılıyor…";
+        _tvNumber.Visibility = Visibility.Collapsed;
+        _tvPairResult.Text = "Köprü TV televizyonda açılıyor…";
         try
         {
-            // Onay Köprü TV'nin ekranında çıkar: kumanda bağlıysa Köprü TV televizyonda kendiliğinden açılır.
+            // Köprü TV sadece ana ekranı açıkken ya da bu bağlantıdan sonraki 2 dakikada eşleşme kabul eder.
             var opened = await _remote.LaunchAsync(KopruTv.PairLink);
-            var hint = opened ? "" : " Görmüyorsanız Köprü TV'yi televizyonda açın.";
-            var (paired, error, outdated) = await KopruTv.RequestApprovalAsync(
-                _entry.Host,
-                code => Dispatcher.BeginInvoke(() => _tvPairResult.Text =
-                    $"Televizyonda onay çıktı. Orada da {code} görünüyorsa kumandayla İzin ver'e basın.{hint}"),
-                approving.Token);
-            if (outdated)
+            (KopruTv.Paired? Result, string? Error, bool Unreachable) answer = default;
+            for (var attempt = 1; attempt <= (opened ? TvStartAttempts : 1); attempt++)
             {
-                _tvPairResult.Text = "Televizyondaki Köprü TV eski, onayı bilmiyor. Köprü TV'yi açıp ekrandaki 6 haneli kodu aşağıya yazın ya da Köprü TV'yi güncelleyin.";
-                return;
+                if (attempt > 1)
+                    await Task.Delay(TvStartWait, approving.Token);
+                answer = await KopruTv.RequestApprovalAsync(_entry.Host, number => Dispatcher.BeginInvoke(() => ShowTvNumber(number)), confirmed.Task, approving.Token);
+                if (!answer.Unreachable)
+                    break;
             }
-            if (paired == null)
+            if (answer.Result is not { } paired)
             {
-                _tvPairResult.Text = error ?? "";
+                _tvPairResult.Text = answer.Error ?? "";
                 return;
             }
             _entry = _entry with { Token = paired.Token, Fingerprint = paired.Fingerprint };
@@ -457,39 +454,32 @@ sealed class TvWindow : Window
         finally
         {
             _approving = null;
+            _tvConfirmed = null;
+            confirmed.TrySetResult(false);
+            _tvNumber.Visibility = Visibility.Collapsed;
+            _tvSameButton.Visibility = Visibility.Collapsed;
             _tvApproveButton.Content = "Köprü TV ile eşleş";
         }
     }
 
-    async void PairTv()
+    // Sayı ancak Köprü TV kendi değerini gönderip bu bilgisayarınki açıldıktan sonra gösterilir.
+    void ShowTvNumber(string number)
     {
-        if (!_tvPairButton.IsEnabled)
+        if (_tvConfirmed == null)
             return;
-        _tvPairButton.IsEnabled = false;
-        _tvPairResult.Text = "Eşleşiliyor…";
-        try
-        {
-            var (paired, error) = await KopruTv.PairAsync(_entry.Host, _tvCode.Text, _closing.Token);
-            if (paired == null)
-            {
-                _tvPairResult.Text = error ?? "";
-                return;
-            }
-            _entry = _entry with { Token = paired.Token, Fingerprint = paired.Fingerprint };
-            _save(_entry);
-            _tvCode.Clear();
-            _tvPairResult.Text = "";
-            _tvPairPanel.Visibility = Visibility.Collapsed;
-            StartScreen();
-        }
-        catch (OperationCanceledException)
-        {
-            // Pencere kapandı.
-        }
-        finally
-        {
-            _tvPairButton.IsEnabled = true;
-        }
+        _tvNumber.Text = number;
+        _tvNumber.Visibility = Visibility.Visible;
+        _tvSameButton.Visibility = Visibility.Visible;
+        _tvSameButton.IsEnabled = true;
+        _tvPairResult.Text = "Televizyonda da bu sayı görünmeli. Aynıysa televizyonda kumandayla İzin ver'e, burada Sayılar aynı'ya basın; farklıysa Vazgeç'e basın.";
+    }
+
+    void ConfirmTvNumber()
+    {
+        if (_tvConfirmed?.TrySetResult(true) != true)
+            return;
+        _tvSameButton.IsEnabled = false;
+        _tvPairResult.Text = "Televizyondaki onay bekleniyor…";
     }
 
     void StartScreen()
@@ -631,7 +621,7 @@ sealed class TvWindow : Window
                 case ScreenStream.SizeMessage when payload.Length >= 4:
                     var width = BinaryPrimitives.ReadUInt16LittleEndian(payload);
                     var height = BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(2));
-                    if (width > 0 && height > 0)
+                    if (PeerScreenWindow.FitsScreen(width, height))
                     {
                         canvas = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgr32, null);
                         _screen.Source = canvas;

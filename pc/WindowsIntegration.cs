@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 using System.Windows.Interop;
@@ -171,6 +172,68 @@ static class Elevation
 {
     public static bool IsElevated { get; } =
         new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+
+    public const string GuardedMessage =
+        "Köprü yönetici olarak çalışırken Windows ve Program Files klasörlerine dosya kaydedilmez, bu klasörler paylaşılmaz. " +
+        "Kayıt ya da paylaşılan klasörü başka bir yere alın.";
+
+    // Yönetici olarak çalışırken diğer cihazlardan gelen dosya Windows ve Program Files klasörlerine yazılmaz, bu
+    // klasörler paylaşılmaz: yönetici yetkisiyle oraya konan bir dosya (ör. DLL) başka programların içinde çalışabilirdi.
+    public static bool Guards(string path)
+    {
+        if (!IsElevated)
+            return false;
+        try
+        {
+            var full = Path.GetFullPath(path).TrimEnd('\\') + "\\";
+            return new[]
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            }.Any(root => root.Length > 0 && full.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return true;
+        }
+    }
+
+    // Yönetici olmayan bir programın bu dosyayı ya da bulunduğu klasörü değiştirip değiştiremeyeceği: yöneticiler,
+    // SYSTEM ve TrustedInstaller dışında birine yazma izni verilmişse evet. Kullanıcının kendi klasörleri (Masaüstü,
+    // İndirilenler, AppData) böyledir: oradaki exe'yi yöneticisiz çalışan herhangi bir program değiştirebilir.
+    public static bool OthersCanWrite(string file)
+    {
+        try
+        {
+            return HasForeignWrite(new FileInfo(file).GetAccessControl())
+                || HasForeignWrite(new DirectoryInfo(Path.GetDirectoryName(file)!).GetAccessControl());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    static bool HasForeignWrite(FileSystemSecurity security)
+    {
+        const FileSystemRights Writes = FileSystemRights.WriteData | FileSystemRights.AppendData | FileSystemRights.Delete
+            | FileSystemRights.DeleteSubdirectoriesAndFiles | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
+        var trusted = new HashSet<SecurityIdentifier>
+        {
+            new(WellKnownSidType.BuiltinAdministratorsSid, null),
+            new(WellKnownSidType.LocalSystemSid, null),
+            new("S-1-5-80-956008885-3425610026-3337006585-1004541026-2017452271"),
+        };
+        foreach (FileSystemAccessRule rule in security.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+        {
+            if (rule.AccessControlType == AccessControlType.Allow && (rule.FileSystemRights & Writes) != 0
+                && (rule.PropagationFlags & PropagationFlags.InheritOnly) == 0
+                && rule.IdentityReference is SecurityIdentifier sid && !trusted.Contains(sid))
+                return true;
+        }
+        return false;
+    }
 }
 
 // Windows açılırken programı tepsi simgesi olarak başlatan kayıt. Sadece bu kullanıcıyı etkiler.
@@ -183,6 +246,9 @@ static class StartupEntry
     const string ValueName = "Kopru";
     const string OldValueName = "TelefonMikrofon";
     const string TaskName = "Kopru";
+
+    // Sistem programları tam yoluyla çağrılır: çalışma klasörüne ya da PATH'e konmuş aynı adlı bir program çalışmasın.
+    static readonly string Schtasks = Path.Combine(Environment.SystemDirectory, "schtasks.exe");
 
     static string Command => $"\"{Environment.ProcessPath}\" --tray";
 
@@ -258,6 +324,12 @@ static class StartupEntry
                 return quoted.Trim();
         }
 
+        return TaskPath();
+    }
+
+    // Yönetici olarak başlatan görevin çalıştırdığı exe. Görev yoksa ya da okunamıyorsa null.
+    public static string? TaskPath()
+    {
         var xml = RunSchtasks($"/Query /TN \"{TaskName}\" /XML", out var output) == 0 ? output : "";
         var match = System.Text.RegularExpressions.Regex.Match(xml, "<Command>(.*?)</Command>");
         return match.Success ? System.Net.WebUtility.HtmlDecode(match.Groups[1].Value).Trim('"', ' ') : null;
@@ -310,17 +382,50 @@ static class StartupEntry
             </Task>
             """;
 
-        var file = Path.Combine(Path.GetTempPath(), $"kopru-gorev-{Environment.ProcessId}.xml");
-        File.WriteAllText(file, xml, Encoding.Unicode);
+        // Görev dosyası %TEMP%'e yazılmaz: oraya yöneticisiz programlar da yazabilir, dosya schtasks okumadan değiştirilip
+        // yönetici olarak başka bir komut çalıştırılabilirdi. Sadece yöneticilerin yazabildiği yeni bir klasör açılır.
+        var taskFolder = AdminOnlyFolder();
+        var file = Path.Combine(taskFolder, "gorev.xml");
         try
         {
+            using (var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+            using (var writer = new StreamWriter(stream, Encoding.Unicode))
+                writer.Write(xml);
             if (RunSchtasks($"/Create /TN \"{TaskName}\" /XML \"{file}\" /F") != 0)
                 throw new InvalidOperationException("Başlangıç görevi kurulamadı.");
         }
         finally
         {
-            File.Delete(file);
+            try
+            {
+                Directory.Delete(taskFolder, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Silinemezse klasör kalır; ona da sadece yöneticiler erişebilir.
+            }
         }
+    }
+
+    // ProgramData'da rastgele adlı yeni klasör: sahibi Yöneticiler, sadece Yöneticiler ve SYSTEM erişebilir (üst
+    // klasörden izin almaz). Ad tahmin edilemediği için önceden oluşturulmuş bir klasör kullanılmaz.
+    static string AdminOnlyFolder()
+    {
+        var administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        var security = new DirectorySecurity();
+        security.SetOwner(administrators);
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        foreach (var sid in new[] { administrators, system })
+            security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+
+        var folder = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), $"Kopru-{Guid.NewGuid():N}");
+        if (Directory.Exists(folder))
+            throw new IOException("Görev klasörü açılamadı.");
+        security.CreateDirectory(folder);
+        return folder;
     }
 
     // Yöneticisiz programda Windows onay sorar.
@@ -335,7 +440,7 @@ static class StartupEntry
 
         try
         {
-            using var process = Process.Start(new ProcessStartInfo("schtasks", arguments)
+            using var process = Process.Start(new ProcessStartInfo(Schtasks, arguments)
             {
                 UseShellExecute = true,
                 Verb = "runas",
@@ -356,7 +461,7 @@ static class StartupEntry
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         var oem = Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
-        using var process = Process.Start(new ProcessStartInfo("schtasks", arguments)
+        using var process = Process.Start(new ProcessStartInfo(Schtasks, arguments)
         {
             CreateNoWindow = true,
             UseShellExecute = false,
@@ -417,5 +522,5 @@ static class FirewallRule
 
     // Windows'un "Uygulamaların güvenlik duvarından geçmesine izin ver" sayfası. Değişikliği kullanıcı kendisi yapar.
     public static void OpenSettings() =>
-        Process.Start(new ProcessStartInfo("control.exe", "/name Microsoft.WindowsFirewall /page pageConfigureApps"))?.Dispose();
+        Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "control.exe"), "/name Microsoft.WindowsFirewall /page pageConfigureApps"))?.Dispose();
 }

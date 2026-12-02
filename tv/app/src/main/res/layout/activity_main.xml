@@ -127,7 +127,8 @@
         android:orientation="vertical"
         android:padding="24dp">
 
-        <!-- Telefon ya da bilgisayar bağlanmak istiyor: kumandayla İzin ver'e basmak yeter. -->
+        <!-- Telefon ya da bilgisayar eşleşmek istiyor. Reddet seçili gelir; İzin ver ilk 2 saniye basılamaz ve sadece
+             kumandanın tuşlarıyla çalışır (dokunmayla değil). -->
         <LinearLayout
             android:id="@+id/request_panel"
             android:layout_width="match_parent"
@@ -143,6 +144,20 @@
                 android:id="@+id/request_text"
                 style="@style/Body"
                 android:layout_marginTop="8dp" />
+
+            <TextView
+                android:id="@+id/request_address"
+                style="@style/Body"
+                android:textColor="@color/on_surface_variant"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/request_warning"
+                style="@style/Body"
+                android:text="@string/request_same_name"
+                android:textColor="@color/live"
+                android:textSize="14sp"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/request_code"
@@ -190,23 +205,6 @@
                 android:layout_marginTop="8dp"
                 android:text="@string/pair_easy" />
 
-            <TextView
-                android:id="@+id/pair_code"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:fontFamily="monospace"
-                android:letterSpacing="0.08"
-                android:textColor="@color/brand_primary"
-                android:textSize="48sp"
-                android:textStyle="bold" />
-
-            <TextView
-                style="@style/Body"
-                android:layout_marginTop="8dp"
-                android:text="@string/pair_hint"
-                android:textColor="@color/on_surface_variant"
-                android:textSize="14sp" />
         </LinearLayout>
 
         <TextView

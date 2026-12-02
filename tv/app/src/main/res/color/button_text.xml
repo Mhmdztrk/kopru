@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Henüz basılamayan düğme (eşleşme isteğinde İzin ver ilk 2 saniye) soluk görünür. -->
+    <item android:alpha="0.4" android:color="@color/on_surface" android:state_enabled="false" />
     <item android:color="@color/brand_on_primary" android:state_focused="true" />
     <item android:color="@color/brand_on_primary" android:state_pressed="true" />
     <item android:color="@color/on_surface" />

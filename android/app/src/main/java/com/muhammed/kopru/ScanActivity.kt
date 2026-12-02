@@ -2,6 +2,7 @@ package com.muhammed.kopru
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Intent
 import android.graphics.ImageFormat
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
@@ -21,7 +22,8 @@ import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 
-// Bilgisayarın Wi-Fi sekmesindeki QR kodu okuyup bağlantı bilgisini kaydeder.
+// Bilgisayarın Wi-Fi sekmesindeki QR kodu okur. Kaydetmez: okunan bağlantı MainActivity'ye döner, orada dışarıdan
+// açılan eşleşme bağlantılarındaki gibi onay sorulur (hangi bilgisayar, adres, kimlik, yeni mi güncelleme mi).
 @SuppressLint("MissingPermission")
 class ScanActivity : Activity() {
 
@@ -151,22 +153,22 @@ class ScanActivity : Activity() {
 
         if (text == null || finished) return
 
-        val pairing = Pairing.parse(text)
-        if (pairing == null) {
+        if (Pairing.parse(text) == null) {
             runOnUiThread { status.setText(R.string.scan_wrong_code) }
             return
         }
 
         finished = true
-        Prefs(this).addPairing(pairing)
         runOnUiThread {
-            setResult(RESULT_OK)
+            setResult(RESULT_OK, Intent().putExtra(EXTRA_LINK, text))
             finish()
         }
     }
 
-    private companion object {
-        const val WIDTH = 1280
-        const val HEIGHT = 720
+    companion object {
+        // Okunan eşleşme bağlantısı (sonuç olarak döner).
+        const val EXTRA_LINK = "link"
+        private const val WIDTH = 1280
+        private const val HEIGHT = 720
     }
 }

@@ -116,6 +116,9 @@ sealed class TvPairing : IDisposable
 
     public static string ClientName => $"Köprü ({Environment.MachineName})";
 
+    // Eşleşilen televizyonun kumanda sertifikası: eşleşme bitince saklanır, kumanda sonra sadece ona bağlanır.
+    public string ServerFingerprint => Pairing.Fingerprint(_server);
+
     // TV kodu ekranında gösterene kadar sürer. Dönünce kod TV'de görünüyordur.
     public static async Task<TvPairing> StartAsync(string host, CancellationToken cancel)
     {
@@ -221,13 +224,17 @@ sealed class TvPairing : IDisposable
     }
 }
 
-enum TvLink { Connecting, Ready, Unreachable, NeedsPairing }
+// IdentityChanged: adresteki cihazın sertifikası eşleşilen televizyonunki değil; yeniden eşleşmeden bağlanılmaz.
+enum TvLink { Connecting, Ready, Unreachable, NeedsPairing, IdentityChanged }
 
 // Kumandanın o anki durumu. Değişince yenisi oluşturulur.
 sealed record TvStatus(TvLink Link, bool IsOn, string App, int Volume, int VolumeMax, bool Muted);
 
 // Televizyonla açık kumanda bağlantısı. Kopunca kendiliğinden yeniden bağlanır; televizyon bu bilgisayarı tanımıyorsa
 // eşleşme bekler (Resume ile devam eder).
+// Televizyonun sertifikası saklanan parmak iziyle karşılaştırılır: adres başka bir cihaza geçtiyse (modem aynı adresi
+// başkasına verdi ya da ağdaki bir cihaz televizyon gibi davranıyor) tuş ve yazı ona gitmez. Parmak izi eşleşmede
+// saklanır; eski kayıtlarda ilk başarılı bağlantıda (televizyon bu bilgisayarı tanıyıp konuşunca) saklanır.
 sealed class TvRemote : IDisposable
 {
     public const int Port = 6466;
@@ -251,7 +258,19 @@ sealed class TvRemote : IDisposable
     bool _hasImeCounter;
     bool _hasFieldCounter;
 
-    public TvRemote(string host) => _host = host;
+    volatile string? _pinned;
+
+    public TvRemote(string host, string? fingerprint)
+    {
+        _host = host;
+        _pinned = fingerprint;
+    }
+
+    // Eski kayıtta parmak izi yoktu, ilk başarılı bağlantıda öğrenildi: pencere kaydeder.
+    public event Action<string>? Pinned;
+
+    // Yeniden eşleşince yeni televizyonun parmak izi verilir, sonra Resume çağrılır.
+    public void Pin(string fingerprint) => _pinned = fingerprint;
 
     public TvStatus Status { get; private set; } = new(TvLink.Connecting, false, "", 0, 0, false);
 
@@ -292,6 +311,7 @@ sealed class TvRemote : IDisposable
         while (!_stop.IsCancellationRequested)
         {
             var heard = false;
+            var identityChanged = false;
             try
             {
                 var (client, stream, server) = await TvTls.ConnectAsync(_host, Port, _stop.Token);
@@ -299,15 +319,31 @@ sealed class TvRemote : IDisposable
                 using (stream)
                 using (server)
                 {
-                    _stream = stream;
-                    while (true)
+                    var fingerprint = Pairing.Fingerprint(server);
+                    if (_pinned is { } pinned && pinned != fingerprint)
+                        identityChanged = true;
+                    else
                     {
-                        var message = await ProtoMessage.ReadAsync(stream, _stop.Token);
-                        heard = true;
-                        silentCloses = 0;
-                        delay = FirstRetry;
-                        await HandleAsync(message);
+                        _stream = stream;
+                        while (true)
+                        {
+                            var message = await ProtoMessage.ReadAsync(stream, _stop.Token);
+                            if (!heard && _pinned == null)
+                            {
+                                _pinned = fingerprint;
+                                Pinned?.Invoke(fingerprint);
+                            }
+                            heard = true;
+                            silentCloses = 0;
+                            delay = FirstRetry;
+                            await HandleAsync(message);
+                        }
                     }
+                }
+                if (identityChanged)
+                {
+                    await WaitForPairingAsync(TvLink.IdentityChanged);
+                    continue;
                 }
             }
             catch (AuthenticationException) when (!_stop.IsCancellationRequested)
@@ -351,10 +387,10 @@ sealed class TvRemote : IDisposable
         }
     }
 
-    async Task WaitForPairingAsync()
+    async Task WaitForPairingAsync(TvLink state = TvLink.NeedsPairing)
     {
         _resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Update(Status with { Link = TvLink.NeedsPairing });
+        Update(Status with { Link = state });
         try
         {
             await _resume.Task.WaitAsync(_stop.Token);

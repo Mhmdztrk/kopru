@@ -52,9 +52,11 @@ object Links {
     val CONTROL_SERVICE: UUID = UUID.fromString("7c1d9e42-3a6f-4b8d-8e15-9f2a6c0d4b31")
     val SPEAKER_SERVICE: UUID = UUID.fromString("a2e6f0b7-58c4-4d19-b3a7-6e1f8c2d9047")
     val COMPANION_SERVICE: UUID = UUID.fromString("c4a1d7e2-96b3-4f0a-8d52-1e7b3f6a0c58")
-    private const val PHONE_PAIR_STREAM = "TPHN"
-    // Bilgisayardaki kullanıcının onaylaması beklenir (bilgisayar 3 dakika bekler).
-    private const val PAIR_TIMEOUT_MS = 3 * 60_000
+    private const val PHONE_PAIR_STREAM = "TPH2"
+    private const val PAIR_VERSION = 1
+    // Bilgisayarın ilk cevabı hemen gelir; kullanıcının onayı için bilgisayar 2 dakika bekler.
+    private const val PAIR_REPLY_TIMEOUT_MS = 10_000
+    private const val PAIR_TIMEOUT_MS = 150_000
     private const val MAX_REPLY = 4096
     private const val LOOPBACK = "127.0.0.1"
     private const val CONNECT_TIMEOUT_MS = 5000
@@ -108,6 +110,12 @@ object Links {
     }
 
     private fun openDirect(pairing: Pairing, host: String, port: Int, readTimeoutMs: Int): Connection {
+        val socket = directSocket(pairing, host, port)
+        socket.soTimeout = readTimeoutMs
+        return Connection(socket.inputStream, socket.outputStream, socket)
+    }
+
+    private fun directSocket(pairing: Pairing, host: String, port: Int): SSLSocket {
         val raw = Socket()
         try {
             raw.tcpNoDelay = true
@@ -116,7 +124,7 @@ object Links {
             raw.close()
             throw e
         }
-        return secure(raw, pairing, host, readTimeoutMs)
+        return secureSocket(raw, pairing, host)
     }
 
     // Bilgisayarla TLS kurar. Hangi yoldan gelinirse gelinsin sertifika QR'daki parmak iziyle doğrulanır.
@@ -127,14 +135,19 @@ object Links {
         readTimeoutMs: Int,
         viaTunnel: Boolean = false,
     ): Connection {
+        val socket = secureSocket(carrier, pairing, host)
+        socket.soTimeout = readTimeoutMs
+        return Connection(socket.inputStream, socket.outputStream, socket, viaTunnel)
+    }
+
+    private fun secureSocket(carrier: Socket, pairing: Pairing, host: String): SSLSocket {
         try {
             val context = SSLContext.getInstance("TLS")
             context.init(null, arrayOf(PinnedTrustManager(pairing.fingerprint)), null)
             val socket = context.socketFactory.createSocket(carrier, host, carrier.port, true) as SSLSocket
             socket.soTimeout = HANDSHAKE_TIMEOUT_MS
             socket.startHandshake()
-            socket.soTimeout = readTimeoutMs
-            return Connection(socket.inputStream, socket.outputStream, socket, viaTunnel)
+            return socket
         } catch (e: IOException) {
             carrier.close()
             throw e
@@ -160,52 +173,78 @@ object Links {
         return link
     }
 
-    // Kod okutmadan eşleşme: ağda bulunan bilgisayardan onay ister (bilgisayardaki PhonePairing.cs ile aynı olmalı).
-    // Bağlantı aramada görülen parmak iziyle doğrulanır; code, bilgisayarda görünmesi gereken sayıdır (bkz. pairCode).
-    // Bilgisayar kabul edince kodla verilen eşleşmenin aynısını yollar. Reddedilirse nedeni hata olarak gelir.
+    // Kod okutmadan eşleşme (TPH2, bkz. docs/eslesme.md ve PairCheck): ağda bulunan bilgisayardan onay ister. Bağlantı
+    // aramada görülen parmak iziyle doğrulanır; sayı da bu parmak iziyle hesaplanır. Telefon değerini önce özetiyle
+    // bildirir, bilgisayarın değerini alınca açar ve sayıyı hemen gösterir (onNumber); bilgisayarın cevabı ondan sonra
+    // beklenir. Bilgisayar kabul edince kodla verilen eşleşmenin aynısını yollar. Reddedilirse nedeni hata olarak gelir.
     // opened: bağlantı kurulunca çağrılır; kapatılırsa istek iptal olur, bilgisayardaki soru da kapanır.
-    fun requestPairing(found: LanFinder.Found, phoneName: String, nonce: String, opened: (Connection) -> Unit): Pairing {
+    // Eski bilgisayar bu isteği tanımaz ve cevapsız kapatır: OutdatedException atılır, eski yönteme geçilmez.
+    fun requestPairing(
+        found: LanFinder.Found,
+        phoneName: String,
+        opened: (Connection) -> Unit,
+        onNumber: (String) -> Unit,
+    ): Pairing {
         val pairing = Pairing(found.host, found.port, "", found.fingerprint)
-        val link = openDirect(pairing, found.host, found.port, PAIR_TIMEOUT_MS)
+        val socket = directSocket(pairing, found.host, found.port)
+        val link = Connection(socket.inputStream, socket.outputStream, socket)
         opened(link)
         link.use {
-            val name = Base64.encodeToString(phoneName.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-            it.output.write(hello(PHONE_PAIR_STREAM, 0, null))
-            it.output.write("req $name $nonce\n".toByteArray(Charsets.UTF_8))
+            val nonce = PairCheck.newNonce()
+            val name = encodeText(phoneName)
+            socket.soTimeout = PAIR_REPLY_TIMEOUT_MS
+            it.output.write(hello(PHONE_PAIR_STREAM, PAIR_VERSION, null))
+            it.output.write("req $name ${PairCheck.commit(nonce)}\n".toByteArray(Charsets.UTF_8))
             it.output.flush()
-            val reply = readLine(it.input) ?: throw IOException("Bilgisayar yanıt vermedi.")
-            val text = { encoded: String ->
-                String(Base64.decode(encoded, Base64.DEFAULT), Charsets.UTF_8)
+
+            val first = readLine(it.input) ?: throw OutdatedException()
+            val serverNonce = when {
+                first.startsWith("nonce ") -> first.substring(6).trim()
+                first.startsWith("err ") -> throw IOException(decodeText(first.substring(4)))
+                else -> throw IOException("Bilgisayar yanıt vermedi.")
             }
+            if (!PairCheck.isValidNonce(serverNonce)) throw IOException("Bilgisayarın yanıtı okunamadı.")
+            it.output.write("reveal $nonce\n".toByteArray(Charsets.UTF_8))
+            it.output.flush()
+            onNumber(PairCheck.number(found.fingerprint, "", nonce, serverNonce))
+
+            // Bilgisayardaki kullanıcının onaylaması beklenir (bilgisayar 2 dakika bekler).
+            socket.soTimeout = PAIR_TIMEOUT_MS
+            val reply = readLine(it.input) ?: throw IOException("Bilgisayar bağlantıyı kapattı.")
             when {
                 reply.startsWith("ok ") -> {
-                    val received = Pairing.parse(text(reply.substring(3)))
+                    val received = Pairing.parse(decodeText(reply.substring(3)))
                         ?: throw IOException("Bilgisayarın yanıtı okunamadı.")
                     if (received.fingerprint != found.fingerprint) throw IOException("Bilgisayarın kimliği tutmadı.")
                     // Bilgisayarın kendi bildirdiği adres başka bir ağ kartınınki olabilir: ulaşılan adres kalır.
                     return received.copy(host = found.host, port = found.port, name = received.name ?: found.name)
                 }
-                reply.startsWith("err ") -> throw IOException(text(reply.substring(4)))
+                reply.startsWith("err ") -> throw IOException(decodeText(reply.substring(4)))
                 else -> throw IOException("Bilgisayar yanıt vermedi.")
             }
         }
     }
 
-    // İki ekranda da görünen altı haneli sayı. Bilgisayardaki ComputerPeers.VerificationCode ile aynı hesap.
-    fun pairCode(fingerprint: String, nonce: String): String {
-        val pair = if (fingerprint < nonce) fingerprint + nonce else nonce + fingerprint
-        val hash = MessageDigest.getInstance("SHA-256").digest(pair.toByteArray(Charsets.US_ASCII))
-        val number = ByteBuffer.wrap(hash, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int.toUInt() % 1_000_000u
-        return String.format(java.util.Locale.ROOT, "%03d %03d", (number / 1000u).toInt(), (number % 1000u).toInt())
+    // Bilgisayardaki Köprü kod okutmadan eşleşmenin bu sürümünü bilmiyor.
+    class OutdatedException : IOException("Bilgisayardaki Köprü güncel değil")
+
+    private fun encodeText(text: String): String =
+        Base64.encodeToString(text.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+
+    private fun decodeText(encoded: String): String = try {
+        String(Base64.decode(encoded, Base64.DEFAULT), Charsets.UTF_8)
+    } catch (_: IllegalArgumentException) {
+        throw IOException("Bilgisayarın yanıtı okunamadı.")
     }
 
+    // Bağlantı satır gelmeden kapandıysa null.
     private fun readLine(input: InputStream): String? {
         val bytes = java.io.ByteArrayOutputStream()
         while (true) {
             val value = input.read()
             if (value < 0) return null
             if (value == '\n'.code) return bytes.toString(Charsets.UTF_8.name())
-            if (bytes.size() > MAX_REPLY) return null
+            if (bytes.size() > MAX_REPLY) throw IOException("Bilgisayarın yanıtı okunamadı.")
             bytes.write(value)
         }
     }
@@ -241,5 +280,6 @@ internal class PinnedTrustManager(private val fingerprint: String) : X509TrustMa
 // eşleşmesinde saklanan değer budur.
 internal fun fingerprintOf(certificate: X509Certificate): String {
     val digest = MessageDigest.getInstance("SHA-256").digest(certificate.encoded).copyOf(16)
-    return Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+    // Android'in Base64'ü yerine Java'nınki: birim testlerinde de çalışır, sonuç aynıdır.
+    return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
 }

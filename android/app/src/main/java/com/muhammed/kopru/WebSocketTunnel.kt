@@ -96,6 +96,11 @@ private const val MASK_BYTES = 4
 private const val LENGTH_16 = 126
 private const val LENGTH_64 = 127
 
+// RFC 6455: denetim çerçevesi (kapatma, yoklama) en çok 125 bayt. Veri çerçevesi bellekte tutulmaz, akarak okunur;
+// yine de bilgisayarın göndermeyeceği kadar büyük uzunluk bozuk bağlantı sayılır.
+private const val MAX_CONTROL_BYTES = 125
+private const val MAX_PAYLOAD_BYTES = 64L * 1024 * 1024
+
 // TLS kütüphanesi Socket bekliyor: WebSocket ona soket gibi gösterilir.
 private class TunnelSocket(private val carrier: SSLSocket, source: InputStream) : Socket() {
     private val output = FrameOutput(carrier.outputStream)
@@ -218,9 +223,11 @@ private class FrameInput(private val source: InputStream, private val output: Fr
             val opcode = header[0].toInt() and 0x0F
             val size = payloadSize()
             if (opcode < OP_CLOSE) {
+                if (size > MAX_PAYLOAD_BYTES) throw IOException("Tünel çerçevesi çok büyük")
                 payloadLeft = size
                 return true
             }
+            if (size > MAX_CONTROL_BYTES) throw IOException("Geçersiz denetim çerçevesi")
             control = ByteArray(size.toInt())
             controlFilled = 0
             controlOpcode = opcode

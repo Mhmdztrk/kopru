@@ -11,10 +11,12 @@ import android.provider.Telephony
 import android.telephony.SmsManager
 import android.telephony.TelephonyManager
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
-// Hassas veriler: gelen aramalar, SMS ve rehber. Her biri ayarlardan ayrı açılır, hepsi kapalı başlar.
-// Kapalı olan hiçbir şey okunmaz ve gönderilmez. Bilgisayar bunları diske yazmaz, sadece bellekte tutar.
+// Hassas veriler: gelen aramalar, SMS ve rehber. Her biri her bilgisayar için ayarlardan ayrı açılır, hepsi kapalı
+// başlar (bkz. Grants). Kapalı olan hiçbir şey okunmaz ve gönderilmez; izinler veriyi alacak bilgisayarınkidir.
+// Bilgisayar bunları diske yazmaz, sadece bellekte tutar.
 object PhoneData {
     private const val THREAD_LIMIT = 60
     private const val MESSAGE_LIMIT = 150
@@ -26,7 +28,8 @@ object PhoneData {
 
     val CALL_PERMISSIONS = arrayOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG)
     val PAUSE_PERMISSIONS = arrayOf(Manifest.permission.READ_PHONE_STATE)
-    val SMS_PERMISSIONS = arrayOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS)
+    val SMS_READ_PERMISSIONS = arrayOf(Manifest.permission.READ_SMS)
+    val SMS_SEND_PERMISSIONS = arrayOf(Manifest.permission.SEND_SMS)
     val CONTACT_PERMISSIONS = arrayOf(Manifest.permission.READ_CONTACTS)
 
     // Android arama durumunu bu yayınla bildirir; numara sadece arama kaydı izni varken gelir ve aynı durum
@@ -37,7 +40,8 @@ object PhoneData {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
             val prefs = Prefs(context)
-            if (!prefs.shareCalls && !prefs.pauseOnCall) return
+            val grants = prefs.linkedGrants
+            if (!grants.calls && !prefs.pauseOnCall) return
 
             val state = when (intent.getStringExtra(TelephonyManager.EXTRA_STATE)) {
                 TelephonyManager.EXTRA_STATE_RINGING -> "ringing"
@@ -46,14 +50,14 @@ object PhoneData {
                 else -> return
             }
             @Suppress("DEPRECATION")
-            val number = if (prefs.shareCalls) intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER) else null
+            val number = if (grants.calls) intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER) else null
             if (state == lastState && number == null) return
             lastState = state
 
             val json = JSONObject().put("state", state).put("pause", prefs.pauseOnCall)
-            if (prefs.shareCalls && state == "ringing") {
+            if (grants.calls && state == "ringing") {
                 json.put("number", number.orEmpty())
-                if (prefs.shareContacts && number != null) json.put("name", nameOf(context, number).orEmpty())
+                if (grants.contacts && number != null) json.put("name", nameOf(context, number).orEmpty())
             }
             CompanionService.send("call", json.toString())
         }
@@ -61,32 +65,37 @@ object PhoneData {
 
     // Bilgisayarın isteğine verilen yanıt: komut adıyla aynı adla döner.
     fun answer(context: Context, command: String, payload: String): String? {
-        val prefs = Prefs(context)
+        val grants = Prefs(context).linkedGrants
+        val canRead = grants.smsRead && granted(context, *SMS_READ_PERMISSIONS)
         return try {
             when (command) {
-                "sms-threads" -> if (smsAllowed(context, prefs)) threads(context, prefs).toString() else refusal(context, R.string.data_sms_off)
-                "sms-thread" -> if (smsAllowed(context, prefs)) messages(context, payload).toString() else refusal(context, R.string.data_sms_off)
-                "sms-send" -> if (smsAllowed(context, prefs)) send(context, JSONObject(payload)).toString() else refusal(context, R.string.data_sms_off)
-                "contacts" -> if (prefs.shareContacts && granted(context, *CONTACT_PERMISSIONS)) {
+                "sms-threads" -> if (canRead) threads(context, grants).toString() else refusal(context, R.string.data_sms_off)
+                "sms-thread" -> if (canRead) messages(context, payload).toString() else refusal(context, R.string.data_sms_off)
+                "sms-send" -> if (grants.smsSend && granted(context, *SMS_SEND_PERMISSIONS)) {
+                    send(context, JSONObject(payload)).toString()
+                } else {
+                    refusal(context, R.string.data_sms_send_off)
+                }
+                "contacts" -> if (grants.contacts && granted(context, *CONTACT_PERMISSIONS)) {
                     contacts(context).toString()
                 } else {
                     refusal(context, R.string.data_contacts_off)
                 }
                 else -> null
             }
+        } catch (_: JSONException) {
+            refusal(context, R.string.data_failed)
         } catch (e: RuntimeException) {
             JSONObject().put("error", e.message ?: context.getString(R.string.data_failed)).toString()
         }
     }
 
-    private fun smsAllowed(context: Context, prefs: Prefs) = prefs.shareSms && granted(context, *SMS_PERMISSIONS)
-
     private fun refusal(context: Context, message: Int) = JSONObject().put("error", context.getString(message)).toString()
 
     // Konuşmalar: her konuşmanın son mesajı, en yeniden eskiye.
-    private fun threads(context: Context, prefs: Prefs): JSONObject {
+    private fun threads(context: Context, grants: Grants): JSONObject {
         val seen = LinkedHashMap<Long, JSONObject>()
-        val names = prefs.shareContacts && granted(context, *CONTACT_PERMISSIONS)
+        val names = grants.contacts && granted(context, *CONTACT_PERMISSIONS)
         context.contentResolver.query(
             Telephony.Sms.CONTENT_URI,
             arrayOf(Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.READ),

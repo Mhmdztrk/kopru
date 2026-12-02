@@ -25,14 +25,19 @@ sealed class MicServer
 
     readonly IPAddress _host;
     readonly int _port;
-    readonly byte[] _tokenBytes;
     readonly X509Certificate2 _certificate;
     readonly Timer _idleCheck;
     readonly BluetoothServer _bluetooth;
     readonly LinkServer _link;
     readonly PhoneLocator _locator;
-    readonly string _url;
-    readonly string _pairingLink;
+    readonly string _tokenPath = Path.Combine(AppSettings.DataDirectory, "anahtar.txt");
+    readonly string _fingerprint;
+    readonly string _machine;
+    readonly IPAddress _lanAddress;
+    readonly IPAddress _shownAddress;
+    // Telefonun anahtarı: "Tüm eşleşmeleri sıfırla" ile değişebilir, bu yüzden her istekte buradan okunur.
+    volatile string _token;
+    volatile byte[] _tokenBytes;
     WebApplication? _web;
     WebApplication? _tunnelWeb;
     CancellationTokenSource _tunnelCut = new();
@@ -59,26 +64,25 @@ sealed class MicServer
 
         Directory.CreateDirectory(AppSettings.DataDirectory);
 
-        var lanAddress = Pairing.FindLanAddress();
-        var token = Pairing.LoadOrCreateToken(AppSettings.DataDirectory);
-        _tokenBytes = Encoding.UTF8.GetBytes(token);
-        _certificate = Pairing.LoadOrCreateCertificate(AppSettings.DataDirectory, lanAddress);
+        _lanAddress = Pairing.FindLanAddress();
+        _token = Pairing.LoadOrCreateToken(AppSettings.DataDirectory);
+        _tokenBytes = Encoding.UTF8.GetBytes(_token);
+        _certificate = Pairing.LoadOrCreateCertificate(AppSettings.DataDirectory, _lanAddress);
 
         // Parmak izi uygulamanın sertifikayı doğrulamasını sağlar; tarayıcı bu değeri yok sayar.
-        var fingerprint = Pairing.Fingerprint(_certificate);
-        var shownAddress = host.Equals(IPAddress.Any) ? lanAddress : host;
+        _fingerprint = Pairing.Fingerprint(_certificate);
+        _shownAddress = host.Equals(IPAddress.Any) ? _lanAddress : host;
         // Telefonda birden fazla bilgisayar olabilir: ad listede görünür.
-        var machine = Uri.EscapeDataString(Environment.MachineName);
-        _url = $"https://{shownAddress}:{port}/?t={token}&fp={fingerprint}&n={machine}";
-        _pairingLink = $"kopru://pair?host={lanAddress}&port={port}&t={token}&fp={fingerprint}&n={machine}";
-        Peers = new ComputerPeers(
-            permissions, $"kopru://pair?host={shownAddress}&port={port}&t={token}&fp={fingerprint}&n={machine}", dryRun)
+        _machine = Uri.EscapeDataString(Environment.MachineName);
+        // Telefon ve bilgisayar istekleri aynı sırayı bekler: aynı anda tek onay penceresi açılır.
+        var pairGate = new PairGate();
+        Peers = new ComputerPeers(permissions, _shownAddress.ToString(), port, _fingerprint, pairGate, dryRun)
         {
             OfferFile = Files.Offer,
         };
         // Telefon, bilgisayarın adresi değişince onu ağda bununla bulur (bkz. Android'deki LanFinder).
-        _locator = new PhoneLocator(fingerprint, Environment.MachineName, port);
-        PhonePairing = new PhonePairing(fingerprint, () => _locator.Visible, () => PairingLink);
+        _locator = new PhoneLocator(_fingerprint, Environment.MachineName, port);
+        PhonePairing = new PhonePairing(_fingerprint, () => _locator.Visible, () => PairingLink, pairGate);
         Discovery = new PeerDiscovery(Peers.OwnFingerprint, Peers.OwnName, port);
         // Eşleşmiş bilgisayarın adresi değiştiyse aramada görülen yeni adresi kaydedilir; yeniden eklemek gerekmez.
         Discovery.Changed += () => Peers.UpdateAddresses(Discovery.Found);
@@ -89,13 +93,28 @@ sealed class MicServer
         Camera.Start();
         Usb = new UsbBridge(port + 1);
         _idleCheck = new Timer(_ => Sink.StopIfIdle(), null, 1000, 1000);
-        _bluetooth = new BluetoothServer(Sink, voice, control, Companion, micBluetooth);
+        _bluetooth = new BluetoothServer(Sink, voice, control, Companion, micBluetooth, () => _tokenBytes);
         _link = new LinkServer(
-            host, port + 1, _certificate, _tokenBytes, Sink, voice, Camera, control, Companion, Files, Peers, PhonePairing,
+            host, port + 1, _certificate, () => _tokenBytes, Sink, voice, Camera, control, Companion, Files, Peers, PhonePairing,
             permissions);
     }
 
     public PhonePairing PhonePairing { get; }
+
+    // Bluetooth ile ilk kez bağlanan cihaz için bu bilgisayarda sorulur (bkz. BluetoothServer).
+    public BluetoothServer Bluetooth => _bluetooth;
+
+    // "Tüm eşleşmeleri sıfırla": telefonun anahtarı yenilenir (QR ve eşleşme bağlantısı değişir, eski anahtarla açık
+    // bağlantılar kesilir), eşleşmiş bilgisayarlar ve anahtarları silinir. Herkes yeniden eşleşmelidir.
+    public void ResetPairings()
+    {
+        var token = Pairing.NewToken();
+        Pairing.SaveToken(_tokenPath, token);
+        _token = token;
+        _tokenBytes = Encoding.UTF8.GetBytes(token);
+        _link.CutPhone();
+        Peers.RemoveAll();
+    }
 
     // Ağdaki telefonların aramasında bu bilgisayar görünsün mü (kod okutmadan eşleşmek için).
     public bool PhoneVisible
@@ -117,8 +136,8 @@ sealed class MicServer
     public CameraFeed Camera { get; }
     public UsbBridge Usb { get; }
     public bool UsesFile { get; }
-    public string Url => _url + RemoteQuery;
-    public string PairingLink => _pairingLink + RemoteQuery;
+    public string Url => $"https://{_shownAddress}:{_port}/?t={_token}&fp={_fingerprint}&n={_machine}" + RemoteQuery;
+    public string PairingLink => $"kopru://pair?host={_lanAddress}&port={_port}&t={_token}&fp={_fingerprint}&n={_machine}" + RemoteQuery;
     public int TunnelPort => _port + 2;
     public string? WifiError { get; private set; }
     public string? BluetoothError { get; private set; }

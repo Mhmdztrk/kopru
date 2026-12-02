@@ -16,7 +16,9 @@ sealed class PeerDiscovery(string ownFingerprint, string ownName, int port) : ID
     public const int UdpPort = 8768;
     const string Magic = "KOPRU-ARA 1 ";
     const int MaxPacket = 1024;
-    const int MaxNameLength = 80;
+
+    // Ağdaki bir cihaz binlerce sahte duyuruyla listeyi şişiremesin.
+    const int MaxFound = 64;
 
     // Windows, ulaşılamayan bir adrese giden UDP paketinden sonra gelen ilk okumayı hatayla bitirir; bu ayar onu kapatır.
     const int IgnoreConnectionReset = -1744830452;
@@ -186,7 +188,7 @@ sealed class PeerDiscovery(string ownFingerprint, string ownName, int port) : ID
         bool changed;
         lock (_gate)
         {
-            if (_socket == null)
+            if (_socket == null || !_found.ContainsKey(computer.Fingerprint) && _found.Count >= MaxFound)
                 return;
             // Birden fazla bağdaştırıcıdan (Wi-Fi ve kablo, sanal ağ) aynı duyuru birkaç adresten gelebilir:
             // ilk duyulan adres kalır, liste her duyuruda değişip durmaz.
@@ -211,12 +213,10 @@ sealed class PeerDiscovery(string ownFingerprint, string ownName, int port) : ID
         {
             var root = JsonDocument.Parse(text[Magic.Length..]).RootElement;
             var fingerprint = root.GetProperty("fp").GetString() ?? "";
-            var name = root.GetProperty("name").GetString()?.Trim() ?? "";
+            // Ad listede gösterilir: görünmeyen karakterleri atılır, kısaltılır.
+            var name = PairCode.CleanName(root.GetProperty("name").GetString());
             var port = root.GetProperty("port").GetInt32();
-            var valid = fingerprint.Length is >= 16 and <= 64
-                && fingerprint.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')
-                && name.Length is > 0 and <= MaxNameLength
-                && port is > 0 and < 65535;
+            var valid = PairCode.IsFingerprint(fingerprint) && port is > 0 and < 65535;
             return valid ? new FoundComputer(fingerprint, name, from.Address.ToString(), port) : null;
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)

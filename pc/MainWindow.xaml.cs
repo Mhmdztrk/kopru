@@ -76,10 +76,14 @@ sealed partial class MainWindow : Window
         PhoneVisibleBox.IsChecked = settings.PhoneVisible;
         server.PhoneVisible = settings.PhoneVisible;
         server.PhonePairing.Asked = AskPhonePairAsync;
+        server.Bluetooth.SetAllowed(settings.BluetoothDevices.Select(device => device.Address));
+        server.Bluetooth.Asked = AskBluetoothAsync;
+        ShowBluetoothDevices();
         StartupEntry.RefreshPath();
         StartupBox.IsChecked = StartupEntry.IsEnabled;
         if (Elevation.IsElevated)
             StartupBox.Content = "Windows açılınca arka planda yönetici olarak başlat";
+        _ = ShowStartupWarningAsync();
         CloseToTrayBox.IsChecked = settings.CloseToTray;
         PhoneControlBox.IsChecked = settings.PhoneControl;
         ScreenBox.IsChecked = settings.ScreenSharing;
@@ -499,8 +503,90 @@ sealed partial class MainWindow : Window
 
     void OnStartupChanged(object sender, RoutedEventArgs e)
     {
-        if (!_refreshing)
-            StartupEntry.SetEnabled(StartupBox.IsChecked == true);
+        if (_refreshing)
+            return;
+        StartupEntry.SetEnabled(StartupBox.IsChecked == true);
+        _ = ShowStartupWarningAsync();
+    }
+
+    // Yönetici olarak başlatan görev, normal kullanıcıların değiştirebildiği bir exe'yi gösteriyorsa uyarılır: yöneticisiz
+    // çalışan herhangi bir program o exe'yi değiştirip oturum açılınca onaysız yönetici yetkisi alabilir. Özellik kalır,
+    // kullanıcı Köprü'yü korunan bir klasöre taşıyabilir.
+    async Task ShowStartupWarningAsync()
+    {
+        var path = await Task.Run(() => StartupEntry.TaskExists() ? StartupEntry.TaskPath() : null);
+        var risky = path != null && await Task.Run(() => Elevation.OthersCanWrite(path));
+        StartupWarningText.Text = risky
+            ? $"Köprü Windows açılınca yönetici olarak başlıyor, ama exe yönetici olmayan programların da değiştirebildiği bir klasörde ({System.IO.Path.GetDirectoryName(path)}). " +
+              "Bilgisayardaki zararlı bir program bu exe'yi değiştirirse oturum açılınca onay sorulmadan yönetici olarak çalışır. " +
+              "Köprü'yü Program Files gibi sadece yöneticilerin yazabildiği bir klasöre taşıyıp oradan yönetici olarak açın ya da bu seçeneği kapatın."
+            : "";
+        StartupWarning.Visibility = risky ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // Bağlantı > Wi-Fi: telefonun anahtarı yenilenir, eşleşmiş bilgisayarlar silinir. Eski bir telefon ya da kodu ele
+    // geçmiş biri artık bağlanamaz; herkes yeniden eşleşir.
+    void OnResetPairings(object sender, RoutedEventArgs e)
+    {
+        var answer = MessageBox.Show(this,
+            "Tüm eşleşmeler sıfırlansın mı?\n\n" +
+            "Bu bilgisayarın anahtarı yenilenir: eşleşmiş telefonlar artık bağlanamaz, yeni QR kodu okutmaları ya da ağda arayıp yeniden eşleşmeleri gerekir. " +
+            "Eşleşmiş bilgisayarlar listeden silinir; onlarla da yeniden eşleşmeniz gerekir.",
+            AppTitle, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+        if (answer != MessageBoxResult.Yes)
+            return;
+
+        foreach (var peer in _server.Peers.Computers)
+            ForgetPeer(peer.Fingerprint);
+        _server.ResetPairings();
+        SaveLayout();
+        QrImage.Source = CreateQr(_server.Url);
+        ShowPeers();
+        ResetResult.Text = "Eşleşmeler sıfırlandı. Telefonda bu yeni QR kodu okutun ya da ağda arayıp yeniden eşleşin; diğer bilgisayarlarla da yeniden eşleşin.";
+        MessageBox.Show(this, ResetResult.Text, AppTitle, MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // Windows'ta eşleşmiş bir cihaz Bluetooth ile Köprü'ye ilk kez bağlanıyor (bkz. BluetoothServer). İzin verilirse
+    // adresi ayarlara kaydedilir; sonraki bağlantılarda sorulmaz.
+    async Task<bool> AskBluetoothAsync(BluetoothRequest request, CancellationToken dismissed)
+    {
+        var allowed = await AskApprovalAsync(
+            "Bluetooth ile bağlanma isteği",
+            $"{request.Name} Bluetooth ile bu bilgisayara bağlanmak istiyor.",
+            null,
+            $"Bluetooth adresi: {request.Address}",
+            () => SameNameWarning(request.Name, null, request.Address),
+            "Bu cihaz Windows'ta eşleşmiş. Köprü'yü siz bağlamıyorsanız ya da cihazı tanımıyorsanız reddedin: izin verilen cihaz mikrofon, hoparlör ve kumanda bağlantılarını kullanabilir.",
+            "İzin ver",
+            dismissed);
+        if (allowed)
+        {
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _settings.BluetoothDevices.RemoveAll(device => device.Address == request.Address);
+                _settings.BluetoothDevices.Add(new BluetoothEntry(request.Address, request.Name));
+                _settings.Save();
+                ShowBluetoothDevices();
+            });
+        }
+        return allowed;
+    }
+
+    void ShowBluetoothDevices()
+    {
+        BluetoothDeviceList.Items.Clear();
+        foreach (var device in _settings.BluetoothDevices)
+            BluetoothDeviceList.Items.Add(new ListBoxItem { Content = $"{device.Name} ({device.Address})", Tag = device.Address });
+    }
+
+    void OnRemoveBluetoothDevice(object sender, RoutedEventArgs e)
+    {
+        if (BluetoothDeviceList.SelectedItem is not ListBoxItem { Tag: string address })
+            return;
+        _settings.BluetoothDevices.RemoveAll(device => device.Address == address);
+        _settings.Save();
+        _server.Bluetooth.SetAllowed(_settings.BluetoothDevices.Select(device => device.Address));
+        ShowBluetoothDevices();
     }
 
     void OnCloseToTrayChanged(object sender, RoutedEventArgs e)

@@ -139,6 +139,7 @@ class TvRemoteTest {
         val received = ArrayBlockingQueue<ProtoFields>(16)
         val states = ArrayBlockingQueue<TvRemote.State>(16)
         val infos = ArrayBlockingQueue<TvRemote.Info>(16)
+        val certificates = ArrayBlockingQueue<String>(4)
         thread {
             listener.accept().use { socket ->
                 socket as SSLSocket
@@ -170,6 +171,10 @@ class TvRemoteTest {
                 override fun onRemoteInfo(info: TvRemote.Info) {
                     infos.put(info)
                 }
+
+                override fun onRemoteCertificate(fingerprint: String) {
+                    certificates.put(fingerprint)
+                }
             },
             listener.localPort,
         )
@@ -184,6 +189,8 @@ class TvRemoteTest {
                 state = states.poll(5, TimeUnit.SECONDS)
             } while (state != null && state != TvRemote.State.CONNECTED)
             assertEquals(TvRemote.State.CONNECTED, state)
+            // Parmak izi bilinmeyen televizyonun sertifikası ilk başarılı bağlantıda bildirilir (saklanmak üzere).
+            assertEquals(fingerprintOf(server.certificate), certificates.poll(5, TimeUnit.SECONDS))
             assertEquals(7L, received.poll(5, TimeUnit.SECONDS)!!.message(9)!!.number(1))
             var last: TvRemote.Info? = null
             while (true) last = infos.poll(500, TimeUnit.MILLISECONDS) ?: break
@@ -230,6 +237,37 @@ class TvRemoteTest {
         remote.start()
         try {
             assertEquals(TvRemote.State.NEEDS_PAIRING, waitFor(states, TvRemote.State.NEEDS_PAIRING, TvRemote.State.CONNECTED))
+        } finally {
+            remote.stop()
+            listener.close()
+        }
+    }
+
+    @Test
+    fun changedCertificateIsRefused() {
+        val server = FakeTv()
+        val listener = server.listen()
+        thread {
+            try {
+                listener.accept().use { socket ->
+                    (socket as SSLSocket).startHandshake()
+                    socket.inputStream.read()
+                }
+            } catch (_: Exception) {
+            }
+        }
+        val states = ArrayBlockingQueue<TvRemote.State>(16)
+        val identity = TvIdentity.load(File.createTempFile("kimlik", ".p12").also { it.delete() })
+        // Kayıtlı parmak izi başka bir televizyonun: bu adresteki cihaza tuş gönderilmez.
+        val saved = fingerprintOf(FakeTv().certificate)
+        val remote = TvRemote(identity, "127.0.0.1", stateListener(states), listener.localPort, saved)
+        remote.start()
+        try {
+            assertEquals(
+                TvRemote.State.CERTIFICATE_CHANGED,
+                waitFor(states, TvRemote.State.CERTIFICATE_CHANGED, TvRemote.State.CONNECTED, TvRemote.State.NEEDS_PAIRING),
+            )
+            assertTrue(!remote.key(TvKeys.UP))
         } finally {
             remote.stop()
             listener.close()

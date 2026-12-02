@@ -9,6 +9,7 @@ import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import java.security.interfaces.RSAPublicKey
+import java.util.Base64
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
@@ -41,9 +42,12 @@ class IdentityTest {
     fun serverHandshakesAndKeepsItsIdentity() {
         val directory = Files.createTempDirectory("kopru-tv").toFile()
         try {
-            val first = fingerprintOfServer(Identity.load(directory))
+            val identity = Identity.load(directory)
+            val first = fingerprintOfServer(identity)
             val second = fingerprintOfServer(Identity.load(directory))
             assertArrayEquals("Kimlik yeniden yüklenince aynı kalmalı", first, second)
+            // Eşleşmede kullanılan kısa parmak izi, TLS'te görülen sertifikanınki olmalı.
+            assertEquals(Base64.getUrlEncoder().withoutPadding().encodeToString(first.copyOf(16)), identity.fingerprint)
         } finally {
             directory.deleteRecursively()
         }

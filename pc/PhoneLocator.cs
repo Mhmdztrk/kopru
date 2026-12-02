@@ -19,6 +19,11 @@ sealed class PhoneLocator : IDisposable
     const string Answer = "KOPRU-BURADA 1 ";
     const int MaxPacket = 256;
 
+    // Aynı adrese saniyede en çok bu kadar cevap: sahte kaynak adresli sorularla bu bilgisayar başka bir cihaza paket
+    // yağdıramasın. Telefon saniyede birkaç kez sorar, bu ona yeter.
+    const int MaxAnswersPerSecond = 4;
+    const int MaxTrackedSources = 256;
+
     // Windows, ulaşılamayan bir adrese giden UDP paketinden sonra gelen ilk okumayı hatayla bitirir; bu ayar onu kapatır.
     const int IgnoreConnectionReset = -1744830452;
 
@@ -26,6 +31,7 @@ sealed class PhoneLocator : IDisposable
     readonly CancellationTokenSource _stop = new();
     readonly byte[] _answer;
     readonly string _fingerprint;
+    readonly Dictionary<IPAddress, (long Second, int Count)> _answered = [];
 
     public PhoneLocator(string fingerprint, string name, int port)
     {
@@ -58,7 +64,7 @@ sealed class PhoneLocator : IDisposable
             while (true)
             {
                 var result = await socket.ReceiveAsync(cancel);
-                if (!ShouldAnswer(result.Buffer))
+                if (!ShouldAnswer(result.Buffer) || !MayAnswer(result.RemoteEndPoint.Address))
                     continue;
                 try
                 {
@@ -85,6 +91,26 @@ sealed class PhoneLocator : IDisposable
             return false;
         var asked = text.AsSpan(Query.Length).Trim();
         return asked.SequenceEqual(_fingerprint) || Visible && asked.SequenceEqual(Anyone);
+    }
+
+    // Sorular tek döngüden okunur, kilit gerekmez.
+    bool MayAnswer(IPAddress source)
+    {
+        var second = Environment.TickCount64 / 1000;
+        if (_answered.Count >= MaxTrackedSources)
+        {
+            foreach (var old in _answered.Where(entry => entry.Value.Second != second).Select(entry => entry.Key).ToList())
+                _answered.Remove(old);
+            if (_answered.Count >= MaxTrackedSources)
+                return false;
+        }
+        var (last, count) = _answered.GetValueOrDefault(source);
+        if (last != second)
+            count = 0;
+        if (count >= MaxAnswersPerSecond)
+            return false;
+        _answered[source] = (second, count + 1);
+        return true;
     }
 
     public void Dispose()

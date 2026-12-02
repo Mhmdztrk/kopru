@@ -10,7 +10,7 @@
     <AssemblyTitle>Köprü</AssemblyTitle>
     <Description>Telefonu bilgisayara mikrofon, kamera, kumanda ve dosya köprüsü olarak bağlar.</Description>
     <!-- Yeni exe açılınca kurulu olanı günceller; kullanıcıya bu sürüm gösterilir. Telefon sürümüyle aynı tutulur. -->
-    <Version>4.32.0</Version>
+    <Version>4.33.0</Version>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <Nullable>enable</Nullable>

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Point
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -13,15 +14,18 @@ import android.view.Gravity
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.ImageView
+import android.widget.TextView
 
 // Telefondan fare gibi yönetme. Android ekrana dokunmayı sadece erişilebilirlik hizmetine izin veriyor; kullanıcı
 // televizyonun Erişilebilirlik ayarından bir kez açar. Televizyonda bir imleç gezer, tıklama o noktaya dokunma olur.
 // Ekrandaki içeriği okumaz. Komutlar telefondan TPTR bağlantısıyla gelir (bkz. TvService, TASARIM.md).
+// Biri televizyonu yönetirken ya da izlerken köşede bunu söyleyen küçük bir yazı da gösterir.
 class PointerService : AccessibilityService() {
 
     private val main = Handler(Looper.getMainLooper())
     private val hide = Runnable { hideCursor() }
     private var cursor: ImageView? = null
+    private var useLabel: TextView? = null
     private var x = 0f
     private var y = 0f
 
@@ -43,8 +47,45 @@ class PointerService : AccessibilityService() {
     private fun stop() {
         main.removeCallbacks(hide)
         hideCursor()
+        showUseLabel(null)
         if (active === this) active = null
         TvState.changed()
+    }
+
+    // Köşedeki küçük yazı: kimin bu televizyonu yönettiği ya da izlediği (bkz. TvService.showUse). Dokunmayı ve
+    // kumandayı engellemez. text null ise kalkar.
+    private fun showUseLabel(text: String?) {
+        val manager = getSystemService(WindowManager::class.java)
+        if (text == null) {
+            useLabel?.let { manager.removeView(it) }
+            useLabel = null
+            return
+        }
+        val label = useLabel ?: TextView(this).also { view ->
+            val density = resources.displayMetrics.density
+            view.textSize = USE_TEXT_SP
+            view.setTextColor(getColor(R.color.on_surface))
+            view.background = GradientDrawable().apply {
+                setColor(getColor(R.color.surface_container_high))
+                cornerRadius = USE_CORNER_DP * density
+            }
+            view.alpha = USE_ALPHA
+            val padding = (USE_PADDING_DP * density).toInt()
+            view.setPadding(padding * 2, padding, padding * 2, padding)
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT,
+            )
+            val margin = (USE_MARGIN_DP * density).toInt()
+            params.gravity = Gravity.TOP or Gravity.END
+            params.x = margin
+            params.y = margin
+            manager.addView(view, params)
+            useLabel = view
+        }
+        label.text = text
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
@@ -147,6 +188,11 @@ class PointerService : AccessibilityService() {
         private const val SCROLL_MS = 120L
         private const val SCROLL_DIVISOR = 6f
         private const val HIDE_AFTER_MS = 4000L
+        private const val USE_TEXT_SP = 14f
+        private const val USE_CORNER_DP = 16f
+        private const val USE_PADDING_DP = 6
+        private const val USE_MARGIN_DP = 24
+        private const val USE_ALPHA = 0.9f
 
         @Volatile var active: PointerService? = null
             private set
@@ -184,5 +230,12 @@ class PointerService : AccessibilityService() {
         fun globalAction(id: Int) = post { performGlobalAction(id) }
 
         fun tapAt(nx: Int, ny: Int) = post { tapPoint(nx, ny) }
+
+        // Kullanım yazısını gösterir (null: kaldırır). Hizmet kapalıysa false; o zaman yazı gösterilemez.
+        fun showUse(text: String?): Boolean {
+            val service = active ?: return false
+            service.main.post { if (active === service) service.showUseLabel(text) }
+            return true
+        }
     }
 }

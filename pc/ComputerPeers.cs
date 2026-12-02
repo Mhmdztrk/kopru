@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -7,12 +8,20 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Web;
 
 // Bu programın kurulu olduğu başka bir bilgisayar. Parmak izi kimliğidir, adresi değişebilir.
-record PeerComputer(string Fingerprint, string Name, string Host, int Port, string Token)
+// Token: oraya bağlanırken gösterilen, onun bu bilgisayara verdiği anahtar. IssuedToken: bu bilgisayarın ona verdiği
+// anahtar; o buraya bağlanınca bununla tanınır. Her bilgisayara ayrı anahtar verilir, telefonun anahtarı verilmez.
+// 4.33'ten önceki eşleşmelerde IssuedToken yoktur (iki bilgisayar telefonun anahtarını paylaşıyordu): yeniden
+// eşleşmeleri gerekir.
+record PeerComputer(string Fingerprint, string Name, string Host, int Port, string Token, string? IssuedToken = null)
 {
-    // Kod, telefonun da kullandığı eşleşme bağlantısıdır. Güncellenmemiş bilgisayarların kodları eski adla başlar.
+    [JsonIgnore]
+    public bool Outdated => string.IsNullOrEmpty(IssuedToken);
+
+    // Kod, telefonun da kullandığı eşleşme bağlantısı biçimindedir. Güncellenmemiş bilgisayarların kodları eski adla başlar.
     public static PeerComputer? Parse(string code)
     {
         if (!Uri.TryCreate(code.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("kopru" or "telefonmikrofon"))
@@ -22,13 +31,13 @@ record PeerComputer(string Fingerprint, string Name, string Host, int Port, stri
         var host = query["host"];
         var token = query["t"];
         var fingerprint = query["fp"];
-        if (string.IsNullOrEmpty(host) || string.IsNullOrEmpty(token) || string.IsNullOrEmpty(fingerprint))
+        if (string.IsNullOrEmpty(host) || !Pairing.IsToken(token) || !PairCode.IsFingerprint(fingerprint))
             return null;
         if (!int.TryParse(query["port"], out var port) || port is <= 0 or > 65534)
             return null;
 
         var name = query["n"];
-        return new PeerComputer(fingerprint, string.IsNullOrWhiteSpace(name) ? host : name, host, port, token);
+        return new PeerComputer(fingerprint!, PairCode.CleanName(string.IsNullOrWhiteSpace(name) ? host : name), host, port, token!);
     }
 }
 
@@ -37,8 +46,8 @@ record PeerMessage(string Peer, bool Mine, string Text, DateTime Time);
 // Diğer bilgisayarın paylaştığı klasördeki bir öğe. Modified: Unix milisaniye.
 record RemoteItem(string Name, bool Folder, long Size, long Modified);
 
-// Ağda eşleşmek isteyen bilgisayar. Code iki ekranda da görünen sayıdır.
-record PairRequest(string Name, string Fingerprint, string Code);
+// Ağda eşleşmek isteyen bilgisayar. Code iki ekranda da görünen sayıdır, Address isteğin geldiği ağ adresi.
+record PairRequest(string Name, string Fingerprint, string Code, string Address);
 
 // Bu bilgisayarın ekranını izleyen ya da sesini dinleyen diğer bilgisayarlar. Kesilince bağlantıları hemen kapanır.
 sealed class PeerGuests
@@ -101,10 +110,13 @@ sealed class PeerGuests
     }
 }
 
-// İki bilgisayar arası iletişim: yazılı mesaj, pano ve dosya. Bağlantı telefonla aynı: TLS, parmak izi ve gizli anahtar.
-// Akış: "intro <kod>", ardından "msg <metin>", "clip <metin>" ya da "ping". Değerler base64, yanıt her satıra "ok" ya da "err <neden>".
-// Bir bilgisayar ötekinin kodunu eklediğinde kendini de tanıtır, böylece iki taraf da birbirini listede görür.
-sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
+// İki bilgisayar arası iletişim: yazılı mesaj, pano ve dosya. Bağlantı TLS'li, sertifika parmak iziyle doğrulanır.
+// Her bilgisayar buraya kendisine verilen anahtarla bağlanır ve kim olduğu bu anahtardan anlaşılır; mesajda yazdığı
+// kimliğe bakılmaz. Akış: "intro <kod>", ardından "msg <metin>", "clip <metin>" ya da "ping". Değerler base64, yanıt her
+// satıra "ok" ya da "err <neden>".
+// Kodla eklemede bir bilgisayar buradaki kodu (davet anahtarıyla) kullanıp kendini tanıtır, böylece iki taraf da
+// birbirini listede görür; davet anahtarı tek kullanımlıktır.
+sealed class ComputerPeers(Permissions permissions, string host, int port, string fingerprint, PairGate gate, bool dryRun)
 {
     const int MaxMessages = 1000;
     const int FileBufferBytes = 256 * 1024;
@@ -119,16 +131,35 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
     readonly List<PeerComputer> _peers = LoadList<PeerComputer>(Path.Combine(AppSettings.DataDirectory, "bilgisayarlar.json"));
     readonly List<PeerMessage> _messages = LoadList<PeerMessage>(Path.Combine(AppSettings.DataDirectory, "mesajlar.json"));
     readonly Dictionary<string, uint> _sentSequence = [];
+    readonly string _invitePath = Path.Combine(AppSettings.DataDirectory, "davet.txt");
+    readonly Dictionary<string, List<CancellationTokenSource>> _open = [];
+    string _invite = Pairing.LoadOrCreateToken(AppSettings.DataDirectory, "davet.txt");
     int _version;
-    int _pairing;
     volatile uint _syncedSequence;
     ClipboardContent? _dryRunClipboard;
 
-    public string OwnCode => ownCode;
+    // Kodla eklemek için gösterilen kod. İçindeki davet anahtarı tek bir bilgisayarı eklemeye yarar, kullanılınca
+    // yenisi çıkar; telefonun anahtarı bu koda konmaz.
+    public string OwnCode
+    {
+        get
+        {
+            lock (_gate)
+                return CodeFor(_invite);
+        }
+    }
 
-    public string OwnFingerprint { get; } = PeerComputer.Parse(ownCode)?.Fingerprint ?? "";
+    public string OwnFingerprint => fingerprint;
 
-    public string OwnName { get; } = PeerComputer.Parse(ownCode)?.Name ?? Environment.MachineName;
+    public string OwnName { get; } = PairCode.CleanName(Environment.MachineName);
+
+    // Karşı bilgisayara verilen kod: onun için üretilen anahtarı taşır.
+    string CodeFor(string token) =>
+        $"kopru://pair?host={host}&port={port}&t={token}&fp={fingerprint}&n={Uri.EscapeDataString(OwnName)}";
+
+    public const string OutdatedMessage =
+        "Bu bilgisayarla eşleşme eski yöntemle yapılmış; güvenlik güncellemesinden sonra çalışmıyor. Bilgisayarı listeden " +
+        "silip yeniden ekleyin (öbür bilgisayarda da Köprü 4.33 ya da sonrası olmalı).";
 
     // Ekranı izleyen bilgisayarlar: pencere bir uyarı gösterir, kullanıcı tek tıkla keser.
     public PeerGuests Guests { get; } = new();
@@ -198,15 +229,37 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
             return _messages.Where(message => message.Peer == fingerprint).ToList();
     }
 
-    // Karşı bilgisayara ulaşılabiliyorsa ekler. Başarısızsa nedenini döndürür.
+    // Karşı bilgisayarın koduyla (içinde onun davet anahtarı) ekler: ona yeni bir anahtar üretilir, kendini bu anahtarı
+    // taşıyan kodla tanıtır. Karşı taraf davet anahtarını harcar ve bu bilgisayara ayrı bir anahtar verir ("ok <kod>");
+    // 4.33'ten önceki sürüm sadece "ok" der, o zaman koddaki anahtar kullanılır. Başarısızsa nedeni döner.
     public async Task<string?> AddAsync(PeerComputer peer)
     {
-        var failure = await ExchangeAsync(peer, "ping", "");
-        if (failure == null)
-            Remember(peer);
-        return failure;
+        var issued = Pairing.NewToken();
+        try
+        {
+            await using var link = await OpenAsync(peer, LinkProtocol.PeerStream);
+            using var limit = new CancellationTokenSource(ConnectLimit);
+            await WriteLineAsync(link, $"intro {Encoded(CodeFor(issued))}", limit.Token);
+            var reply = await LineReader.ReadAsync(link, LineReader.SmallLimit * 8, limit.Token);
+            var token = peer.Token;
+            if (reply?.StartsWith("ok ", StringComparison.Ordinal) == true
+                && LineReader.DecodeText(reply[3..]) is { } code
+                && PeerComputer.Parse(code) is { } given
+                && given.Fingerprint == peer.Fingerprint)
+                token = given.Token;
+            else if (reply != "ok")
+                return Reason(reply);
+
+            Remember(peer with { Token = token, IssuedToken = issued });
+            return null;
+        }
+        catch (Exception e) when (IsLinkFailure(e))
+        {
+            return UnreachableMessage;
+        }
     }
 
+    // Bilgisayar, verilen anahtarı ve yazışmalarıyla silinir; buraya açık bağlantıları hemen kesilir.
     public void Remove(string fingerprint)
     {
         lock (_gate)
@@ -216,6 +269,104 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
             _version++;
             SaveList(_peersPath, _peers);
             SaveList(_messagesPath, _messages);
+        }
+        Cut(fingerprint);
+    }
+
+    // "Tüm eşleşmeleri sıfırla": bütün bilgisayarlar ve anahtarları silinir, kodla ekleme için yeni davet anahtarı üretilir.
+    public void RemoveAll()
+    {
+        List<string> removed;
+        lock (_gate)
+        {
+            removed = _peers.Select(peer => peer.Fingerprint).ToList();
+            _peers.Clear();
+            _messages.Clear();
+            _invite = Pairing.NewToken();
+            Pairing.SaveToken(_invitePath, _invite);
+            _version++;
+            SaveList(_peersPath, _peers);
+            SaveList(_messagesPath, _messages);
+        }
+        foreach (var fingerprint in removed)
+            Cut(fingerprint);
+    }
+
+    // Buraya bağlanan bilgisayar, gösterdiği anahtardan tanınır. Anahtar kimseninki değilse null döner.
+    public PeerComputer? FindByToken(byte[] token)
+    {
+        lock (_gate)
+        {
+            foreach (var peer in _peers)
+            {
+                if (peer.IssuedToken is { Length: > 0 } issued && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(issued), token))
+                    return peer;
+            }
+            return null;
+        }
+    }
+
+    // Kodla eklemede gelen bağlantı buradaki davet anahtarını gösterir.
+    public bool IsInvite(byte[] token)
+    {
+        lock (_gate)
+            return CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(_invite), token);
+    }
+
+    // Eşleşmiş bilgisayarın buraya açtığı bağlantı: bilgisayar silinince kesilsin diye kaydedilir.
+    public IDisposable Track(string fingerprint, CancellationTokenSource cut)
+    {
+        bool removed;
+        lock (_gate)
+        {
+            if (!_open.TryGetValue(fingerprint, out var list))
+                _open[fingerprint] = list = [];
+            list.Add(cut);
+            removed = !_peers.Any(peer => peer.Fingerprint == fingerprint);
+        }
+        // Tam bu arada silindiyse bağlantı hiç başlamasın.
+        if (removed)
+            cut.Cancel();
+        return new Untrack(() =>
+        {
+            lock (_gate)
+            {
+                if (_open.TryGetValue(fingerprint, out var list) && list.Remove(cut) && list.Count == 0)
+                    _open.Remove(fingerprint);
+            }
+        });
+    }
+
+    void Cut(string fingerprint)
+    {
+        List<CancellationTokenSource> cuts;
+        lock (_gate)
+        {
+            if (!_open.Remove(fingerprint, out var list))
+                return;
+            cuts = list;
+        }
+        foreach (var cut in cuts)
+        {
+            try
+            {
+                cut.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Bağlantı bu arada kendiliğinden kapanmış.
+            }
+        }
+    }
+
+    sealed class Untrack(Action leave) : IDisposable
+    {
+        int _left;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _left, 1) == 0)
+                leave();
         }
     }
 
@@ -264,6 +415,8 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
 
     static async Task<(string? RemotePath, string? Failure)> PushFileAsync(PeerComputer peer, string path, string? relative, string? shareTarget, TransferRow row)
     {
+        if (peer.Outdated)
+            return (null, OutdatedMessage);
         try
         {
             await using var link = await OpenAsync(peer, LinkProtocol.FileStream);
@@ -452,6 +605,8 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
             if (parts.Count == 0)
                 return (null, "Geçersiz istek.");
             var current = Path.GetFullPath(share.Path);
+            if (Elevation.Guards(current))
+                return (null, Elevation.GuardedMessage);
             foreach (var part in parts[..^1])
             {
                 current = Path.Combine(current, part);
@@ -527,6 +682,8 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
     // batch: birlikte indirilen dosyaların panel satırı; verilmezse dosya kendi satırını açar.
     public static async Task<(string? Path, string? Failure)> DownloadFileAsync(PeerComputer peer, string id, string name, TransferRow? batch = null)
     {
+        if (peer.Outdated)
+            return (null, OutdatedMessage);
         string? partial = null;
         TransferRow? own = null;
         string? failure = "Yarıda kaldı: bağlantı koptu.";
@@ -541,14 +698,15 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
                 return (null, Reason(reply));
 
             var folder = Folders.Downloads.Prepare();
+            if (Elevation.Guards(folder))
+                return (null, Elevation.GuardedMessage);
             if (size >= SaveFolder.FreeSpace(folder))
                 return (null, "Bu bilgisayarda yeterli yer yok.");
             var target = SaveFolder.UniqueRelativePath(folder, name);
-            partial = target + ".part";
             var shown = Path.GetFileName(name);
             var row = batch ?? (own = Transfers.Begin($"{peer.Name} bilgisayarından alınıyor", shown, outgoing: false, size));
             row.NextFile(shown, size);
-            await using (var file = File.Create(partial))
+            await using (var file = SaveFolder.CreatePartial(target, out partial))
             {
                 var buffer = new byte[FileBufferBytes];
                 for (var remaining = size; remaining > 0;)
@@ -562,6 +720,7 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
                 }
             }
             File.Move(partial, target);
+            SaveFolder.MarkFromInternet(target);
             failure = null;
             return (target, null);
         }
@@ -582,10 +741,10 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
         }
     }
 
-    // Karşı bilgisayardan gelen bağlantı.
-    public async Task RunAsync(Stream stream, CancellationToken cancel)
+    // Karşı bilgisayardan gelen bağlantı. from: gösterdiği anahtardan tanınan bilgisayar. invite: kodla eklemede
+    // gösterilen davet anahtarı; o zaman from yoktur, ilk satır "intro <kod>" olmalı ve bilgisayar o an eklenir.
+    public async Task RunAsync(Stream stream, PeerComputer? from, byte[]? invite, CancellationToken cancel)
     {
-        PeerComputer? from = null;
         var lines = new LineBuffer(stream);
         while (await lines.ReadLineAsync(LineReader.LargeLimit, cancel) is { } line)
         {
@@ -599,9 +758,31 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
                 continue;
             }
 
+            if (from == null)
+            {
+                if (command == "intro" && text != null && PeerComputer.Parse(text) is { } added && added.Fingerprint != OwnFingerprint
+                    && invite != null && AcceptInvite(added, invite) is { IssuedToken: { } issued } accepted)
+                {
+                    // Ekranda görünen davet anahtarı onun anahtarı olarak kalmaz: ona yeni bir anahtar verilir.
+                    from = accepted;
+                    await ReplyAsync(stream, "ok " + Encoded(CodeFor(issued)), cancel);
+                    continue;
+                }
+                await ReplyAsync(stream, "err " + Encoded("Bu kod artık geçerli değil. Karşı bilgisayardaki güncel kodu yapıştırın."), cancel);
+                return;
+            }
+
+            // Kimlik anahtardan bilinir: tanıtılan kod başka bir bilgisayarınsa kabul edilmez, sadece adres ve ad güncellenir.
             if (command == "intro" && text != null && PeerComputer.Parse(text) is { } peer)
             {
-                from = Remember(peer);
+                if (peer.Fingerprint != from.Fingerprint)
+                {
+                    await ReplyAsync(stream, "err " + Encoded("Geçersiz kimlik."), cancel);
+                    return;
+                }
+                if (Refresh(@from with { Name = peer.Name, Host = peer.Host, Port = peer.Port, Token = peer.Token }) is not { } known)
+                    return;
+                from = known;
                 await ReplyAsync(stream, "ok", cancel);
             }
             else if (command == "ping")
@@ -621,6 +802,10 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
             else if (command == "clipsync" && from != null && text != null)
             {
                 await ReplyAsync(stream, ReceiveClipboardSync(text), cancel);
+            }
+            else if (command == "clipget" && !permissions.PeerClipboardSync)
+            {
+                await ReplyAsync(stream, "err " + Encoded("Karşı bilgisayarda fare geçerken panonun geçmesi kapalı; oradaki pano buraya alınmaz."), cancel);
             }
             else if (command == "clipget" && from != null)
             {
@@ -692,6 +877,8 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
             var root = JsonDocument.Parse(json).RootElement;
             var text = root.TryGetProperty("text", out var t) ? t.GetString() : null;
             var image = root.TryGetProperty("image", out var i) && i.GetString() is { } png ? Convert.FromBase64String(png) : null;
+            if (image != null && !ClipboardBridge.IsAcceptableImage(image))
+                return "err " + Encoded("Panodaki resim çok büyük ya da okunamadı.");
             var files = root.TryGetProperty("files", out var f) ? f.EnumerateArray().Select(p => p.GetString() ?? "").ToArray() : null;
             if (files != null && !files.All(IsReceivedFile))
                 return "err " + Encoded("Geçersiz dosya yolu.");
@@ -740,7 +927,7 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
     // ya da bu bilgisayara zaten verildiyse "değişmedi" denir. Dosyalar gönderilmez, öneri olarak kimlikleri gider.
     string ClipboardForPeer(PeerComputer from)
     {
-        const int MaxImageBytes = 2_800_000;
+        const int MaxImageBytes = ClipboardBridge.MaxImageBytes;
         const int MaxFiles = 1000;
 
         if (dryRun)
@@ -783,7 +970,8 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
     const int MaxListedItems = 5000;
     const int MaxFetchedFiles = 5000;
 
-    List<SharedFolder> Shares() => (SharedFolders?.Invoke() ?? []).Where(s => Directory.Exists(s.Path)).ToList();
+    // Yönetici olarak çalışırken Windows ve Program Files altındaki klasörler paylaşılmaz (bkz. Elevation.Guards).
+    List<SharedFolder> Shares() => (SharedFolders?.Invoke() ?? []).Where(s => Directory.Exists(s.Path) && !Elevation.Guards(s.Path)).ToList();
 
     // İstek: {"share": kimlik, "path": "alt/klasör"}. Yol paylaşılan klasörün dışına çıkamaz; bağlantılar (junction,
     // sembolik bağ) izlenmez, yoksa klasörün içindeki bir bağlantı diskin başka yerini açardı.
@@ -925,50 +1113,60 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
         return "ok";
     }
 
+    static readonly TimeSpan LineLimit = TimeSpan.FromSeconds(10);
+    static readonly TimeSpan AskLimit = TimeSpan.FromMinutes(2);
     static readonly TimeSpan PairLimit = TimeSpan.FromMinutes(3);
-    const int MaxNameLength = 80;
 
-    // İki ekranda da görünen altı haneli sayı. İki parmak izinden hesaplanır: aradaki başka bir cihaz aynı sayıyı üretemez.
-    public static string VerificationCode(string first, string second)
+    // Ağda bulunan bilgisayardan gelen istek (TPR2, bkz. docs/eslesme.md). Sıra:
+    //   A "req <ad> <parmak izi> <taahhüt>" → burası "nonce <rastgele>" → A "reveal <rastgele>" → taahhüt doğrulanır,
+    //   sayı iki ekranda da gösterilir → burada kabul edilirse "ok" → A'da da "Sayılar aynı" denince "code <A'nın kodu>"
+    //   → buranın A için ürettiği anahtarı taşıyan kod "ok <kod>" ile gider.
+    // İki taraf da birbirine ayrı anahtar verir. Reddedilirse ya da süre dolarsa hiçbir şey verilmez.
+    public async Task RunPairRequestAsync(Stream stream, IPAddress from, CancellationToken cancel)
     {
-        var pair = string.CompareOrdinal(first, second) < 0 ? first + second : second + first;
-        var number = BitConverter.ToUInt32(SHA256.HashData(Encoding.ASCII.GetBytes(pair)), 0) % 1_000_000;
-        return $"{number / 1000:000} {number % 1000:000}";
-    }
-
-    static bool IsFingerprint(string text) =>
-        text.Length is >= 16 and <= 64 && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
-
-    // Ağda bulunan bilgisayardan gelen istek. Sıra: "req <ad> <parmak izi>" → kullanıcı kabul ederse "ok" →
-    // isteyen de sayıyı onaylayınca "code <kodu>" → buradaki kod "ok <kod>" ile gider. Kodlar ancak iki taraf da
-    // aynı sayıyı onaylayınca değişir; reddedilirse ya da süre dolarsa hiçbir şey verilmez.
-    public async Task RunPairRequestAsync(Stream stream, CancellationToken cancel)
-    {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        limit.CancelAfter(PairLimit);
-
-        var line = await LineReader.ReadAsync(stream, LineReader.SmallLimit * 2, limit.Token);
-        if (line?.Split(' ') is not ["req", var encodedName, var fingerprint]
-            || LineReader.DecodeText(encodedName)?.Trim() is not { Length: > 0 and <= MaxNameLength } name
-            || !IsFingerprint(fingerprint) || fingerprint == OwnFingerprint)
+        string? line;
+        using (var first = CancellationTokenSource.CreateLinkedTokenSource(cancel))
+        {
+            first.CancelAfter(LineLimit);
+            line = await LineReader.ReadAsync(stream, LineReader.SmallLimit * 2, first.Token);
+        }
+        if (line?.Split(' ') is not ["req", var encodedName, var requester, var commit]
+            || LineReader.DecodeText(encodedName) is not { } rawName
+            || !PairCode.IsFingerprint(requester) || requester == OwnFingerprint || !PairCode.IsCommit(commit))
             return;
 
         if (!permissions.PeerDiscovery)
         {
-            await ReplyAsync(stream, "err " + Encoded("Karşı bilgisayarda arama kapalı. Orada Bilgisayarlar bölümünden açılabilir."), limit.Token);
+            await ReplyAsync(stream, "err " + Encoded("Karşı bilgisayarda arama kapalı. Orada Bilgisayarlar bölümünden açılabilir."), cancel);
             return;
         }
-        if (Interlocked.Exchange(ref _pairing, 1) == 1)
+        if (gate.Enter(from) is { } refusal)
         {
-            await ReplyAsync(stream, "err " + Encoded("Karşı bilgisayar başka bir isteği bekliyor. Biraz sonra yeniden deneyin."), limit.Token);
+            await ReplyAsync(stream, "err " + Encoded(refusal), cancel);
             return;
         }
 
+        var asked = false;
+        var rejected = false;
         try
         {
-            // İsteyen vazgeçerse bağlantıyı kapatır ya da yazar: o an soru da kapanır.
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            limit.CancelAfter(PairLimit);
+
+            var serverNonce = PairCode.NewNonce();
+            await ReplyAsync(stream, "nonce " + serverNonce, limit.Token);
+            using (var reveal = CancellationTokenSource.CreateLinkedTokenSource(limit.Token))
+            {
+                reveal.CancelAfter(LineLimit);
+                line = await LineReader.ReadAsync(stream, LineReader.SmallLimit, reveal.Token);
+            }
+            if (line?.Split(' ') is not ["reveal", var clientNonce] || !PairCode.Opens(commit, clientNonce))
+                return;
+
+            // İsteyen vazgeçerse bağlantıyı kapatır: o an soru da kapanır. Kabulden önce bir şey yazarsa da vazgeçmiş sayılır.
             var next = LineReader.ReadAsync(stream, LineReader.SmallLimit * 8, limit.Token);
             using var dismissed = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+            dismissed.CancelAfter(AskLimit);
             _ = next.ContinueWith(task =>
             {
                 _ = task.Exception;
@@ -982,12 +1180,16 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
                 }
             }, TaskScheduler.Default);
 
-            var request = new PairRequest(name, fingerprint, VerificationCode(OwnFingerprint, fingerprint));
+            var request = new PairRequest(
+                PairCode.CleanName(rawName), requester, PairCode.Number(OwnFingerprint, requester, clientNonce, serverNonce), from.ToString());
+            asked = true;
             var accepted = PairRequested is { } ask && await ask(request, dismissed.Token);
-            if (!accepted || next.IsCompleted)
+            if (next.IsCompleted)
+                return;
+            if (!accepted)
             {
-                if (!next.IsCompleted)
-                    await ReplyAsync(stream, "err " + Encoded("İstek karşı bilgisayarda reddedildi."), limit.Token);
+                rejected = true;
+                await ReplyAsync(stream, "err " + Encoded("İstek karşı bilgisayarda reddedildi ya da süresi doldu."), limit.Token);
                 return;
             }
 
@@ -996,40 +1198,57 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
             if (reply?.Split(' ') is not ["code", var encodedCode]
                 || LineReader.DecodeText(encodedCode) is not { } code
                 || PeerComputer.Parse(code) is not { } peer
-                || peer.Fingerprint != fingerprint)
+                || peer.Fingerprint != requester)
                 return;
 
-            Remember(peer);
+            var issued = Pairing.NewToken();
+            Remember(peer with { IssuedToken = issued });
             Record(new PeerMessage(peer.Fingerprint, false, "Bilgisayarlar eşleşti.", DateTime.Now));
-            await ReplyAsync(stream, "ok " + Encoded(ownCode), limit.Token);
+            await ReplyAsync(stream, "ok " + Encoded(CodeFor(issued)), limit.Token);
         }
         finally
         {
-            Interlocked.Exchange(ref _pairing, 0);
+            gate.Leave(from, asked, rejected);
         }
     }
 
-    // Ağda bulunan bilgisayara istek gönderir. accepted: karşı taraf kabul edince çağrılır. confirmed: buradaki kullanıcı
-    // iki ekrandaki sayının aynı olduğunu onaylayınca true olur. Başarısızsa nedenini döndürür.
-    public async Task<string?> RequestPairAsync(FoundComputer target, Task<bool> confirmed, Action accepted, CancellationToken cancel)
+    public const string OutdatedServerMessage = "Karşı taraftaki Köprü güncel değil, güncelleyin.";
+
+    // Ağda bulunan bilgisayara istek gönderir (TPR2). showNumber: karşının rastgele değeri gelip bizimki açılınca iki
+    // ekranda görünmesi gereken sayıyla çağrılır. accepted: karşı taraf kabul edince çağrılır. confirmed: buradaki
+    // kullanıcı "Sayılar aynı" deyince true olur; demeden eşleşme kaydedilmez. Başarısızsa nedenini döndürür.
+    public async Task<string?> RequestPairAsync(
+        FoundComputer target, Action<string> showNumber, Task<bool> confirmed, Action accepted, CancellationToken cancel)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         limit.CancelAfter(PairLimit);
         try
         {
+            // Bağlantı duyurudaki parmak iziyle doğrulanır; sayı da o parmak izinden hesaplanır.
             var address = new PeerComputer(target.Fingerprint, target.Name, target.Host, target.Port, "");
             await using var link = await OpenAsync(address, LinkProtocol.PairRequestStream);
 
-            await WriteLineAsync(link, $"req {Encoded(OwnName)} {OwnFingerprint}", limit.Token);
+            var clientNonce = PairCode.NewNonce();
+            await WriteLineAsync(link, $"req {Encoded(OwnName)} {OwnFingerprint} {PairCode.Commit(clientNonce)}", limit.Token);
             var reply = await LineReader.ReadAsync(link, LineReader.SmallLimit * 8, limit.Token);
+            if (reply == null)
+                return OutdatedServerMessage;
+            if (reply.Split(' ') is not ["nonce", var serverNonce] || !PairCode.IsNonce(serverNonce))
+                return Reason(reply);
+
+            await WriteLineAsync(link, $"reveal {clientNonce}", limit.Token);
+            showNumber(PairCode.Number(target.Fingerprint, OwnFingerprint, clientNonce, serverNonce));
+
+            reply = await LineReader.ReadAsync(link, LineReader.SmallLimit * 8, limit.Token);
             if (reply != "ok")
-                return reply == null ? "Karşı bilgisayar isteği almadı. Orada da Köprü'nün güncel olduğundan emin olun." : Reason(reply);
+                return reply == null ? "Eşleşme tamamlanamadı: karşı bilgisayar bağlantıyı kapattı." : Reason(reply);
 
             accepted();
             if (!await confirmed.WaitAsync(limit.Token))
                 return "İptal edildi.";
 
-            await WriteLineAsync(link, $"code {Encoded(ownCode)}", limit.Token);
+            var issued = Pairing.NewToken();
+            await WriteLineAsync(link, $"code {Encoded(CodeFor(issued))}", limit.Token);
             var final = await LineReader.ReadAsync(link, LineReader.SmallLimit * 8, limit.Token);
             if (final?.StartsWith("ok ", StringComparison.Ordinal) != true
                 || LineReader.DecodeText(final[3..]) is not { } code
@@ -1037,7 +1256,7 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
                 || peer.Fingerprint != target.Fingerprint)
                 return "Eşleşme tamamlanamadı.";
 
-            Remember(peer);
+            Remember(peer with { IssuedToken = issued });
             Record(new PeerMessage(peer.Fingerprint, true, "Bilgisayarlar eşleşti.", DateTime.Now));
             return null;
         }
@@ -1055,13 +1274,14 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
         }
     }
 
-    // Diğer bilgisayar bu bilgisayarın ekranını izliyor. Önce adını yazar; izlendiği sürece pencere uyarı gösterir.
+    // Diğer bilgisayar bu bilgisayarın ekranını izliyor. Önce adını yazar; izlendiği sürece pencere uyarı gösterir. Uyarıda
+    // yazdığı ad değil, eşleşirken kaydedilen adı görünür: kim olduğu bağlandığı anahtardan bilinir.
     // version: istemcinin istediği ekran akışı; 4.25 2, 4.26 ve sonrası ScreenStream.Version yollar.
-    public async Task WatchScreenAsync(Stream stream, int version, bool overInternet, CancellationToken cancel)
+    public async Task WatchScreenAsync(Stream stream, PeerComputer from, int version, bool overInternet, CancellationToken cancel)
     {
-        var name = await ReadGuestNameAsync(stream, cancel);
+        await ReadGuestNameAsync(stream, cancel);
         using var cut = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        using var guest = permissions.PeerScreen ? Guests.Enter($"{name} ekranı izliyor", cut) : null;
+        using var guest = permissions.PeerScreen ? Guests.Enter($"{PairCode.CleanName(from.Name)} ekranı izliyor", cut) : null;
         if (version >= ScreenStream.FirstVersion)
             await ScreenStream.RunAsync(stream, version, () => permissions.PeerScreen, overInternet, cut.Token);
         else
@@ -1069,9 +1289,9 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
     }
 
     // Diğer bilgisayar bu bilgisayarın sesini dinliyor. Ses başlamadan önce "ok" ya da "err <neden>" satırı gelir.
-    public async Task ListenAsync(Stream stream, int sampleRate, CancellationToken cancel)
+    public async Task ListenAsync(Stream stream, PeerComputer from, int sampleRate, CancellationToken cancel)
     {
-        var name = await ReadGuestNameAsync(stream, cancel);
+        await ReadGuestNameAsync(stream, cancel);
         if (!permissions.PeerScreen)
         {
             await ReplyAsync(stream, "err " + Encoded("Karşı bilgisayar ekranının ve sesinin izlenmesine izin vermiyor. Orada Bilgisayarlar bölümünden izin verin."), cancel);
@@ -1079,17 +1299,14 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
         }
 
         using var cut = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        using var guest = Guests.Enter($"{name} sesi dinliyor", cut);
+        using var guest = Guests.Enter($"{PairCode.CleanName(from.Name)} sesi dinliyor", cut);
         await ReplyAsync(stream, "ok", cut.Token);
         await SpeakerFeed.RunAsync(stream, stream, sampleRate, cut.Token);
     }
 
-    static async Task<string> ReadGuestNameAsync(Stream stream, CancellationToken cancel)
-    {
-        var line = await LineReader.ReadAsync(stream, LineReader.SmallLimit * 2, cancel);
-        var name = line?.StartsWith("from ", StringComparison.Ordinal) == true ? LineReader.DecodeText(line[5..])?.Trim() : null;
-        return string.IsNullOrEmpty(name) ? "Bir bilgisayar" : name.Length > MaxNameLength ? name[..MaxNameLength] : name;
-    }
+    // İstemci önce "from <ad>" yazar (eski sürümler bunu bekler); ad gösterilmez, kimlik anahtardan bilinir.
+    static Task<string?> ReadGuestNameAsync(Stream stream, CancellationToken cancel) =>
+        LineReader.ReadAsync(stream, LineReader.SmallLimit * 2, cancel);
 
     // Fare öbür bilgisayara geçerken buradaki pano oraya gider. Dosyalar önce karşıya gönderilmiş olmalı: yolları karşıdakilerdir.
     public Task<string?> PushClipboardAsync(PeerComputer peer, ClipboardContent content) =>
@@ -1114,7 +1331,12 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
             return (null, null);
 
         var text = root.TryGetProperty("text", out var t) ? t.GetString() : null;
-        var image = root.TryGetProperty("image", out var i) && i.GetString() is { } png ? Convert.FromBase64String(png) : null;
+        // Resim çözülmeden önce boyutu ve en-boyu kontrol edilir; sınırı aşan resim alınmaz.
+        var image = root.TryGetProperty("image", out var i) && i.GetString() is { Length: <= ClipboardBridge.MaxImageBytes * 4 / 3 + 4 } png
+            ? Convert.FromBase64String(png)
+            : null;
+        if (image != null && !ClipboardBridge.IsAcceptableImage(image))
+            image = null;
         var offered = root.TryGetProperty("files", out var list)
             ? list.EnumerateArray().Select(f => (Id: f.GetProperty("id").GetString() ?? "", Path: f.GetProperty("path").GetString() ?? "", Size: f.GetProperty("size").GetInt64())).ToList()
             : [];
@@ -1152,15 +1374,39 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
             lock (_gate)
                 known = _peers.FirstOrDefault(peer => peer.Fingerprint == computer.Fingerprint);
             if (known != null && (known.Host != computer.Host || known.Port != computer.Port))
-                Remember(known with { Host = computer.Host, Port = computer.Port });
+                Remember(known with { Host = computer.Host, Port = computer.Port }, onlyKnown: true);
         }
     }
 
-    PeerComputer Remember(PeerComputer peer)
+    // Kodla eklemede gelen bilgisayar: davet anahtarı hâlâ geçerliyse (tek kullanımlık) harcanır, yenisi üretilir ve
+    // bilgisayara ayrı bir anahtar verilir. Bu arada başka bir bağlantı kullandıysa null döner.
+    PeerComputer? AcceptInvite(PeerComputer peer, byte[] invite)
     {
+        PeerComputer added;
+        lock (_gate)
+        {
+            if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(_invite), invite))
+                return null;
+            added = peer with { IssuedToken = Pairing.NewToken() };
+            _invite = Pairing.NewToken();
+            Pairing.SaveToken(_invitePath, _invite);
+        }
+        Cut(peer.Fingerprint);
+        return Remember(added);
+    }
+
+    // Bilinen bilgisayarın adresi ya da adı değişti. Bu arada silindiyse yeniden eklenmez, null döner.
+    PeerComputer? Refresh(PeerComputer peer) => Remember(peer, onlyKnown: true);
+
+    // onlyKnown: listede yoksa (bu arada silindiyse) eklenmez, null döner.
+    PeerComputer? Remember(PeerComputer peer, bool onlyKnown = false)
+    {
+        peer = peer with { Name = PairCode.CleanName(peer.Name) };
         lock (_gate)
         {
             var index = _peers.FindIndex(known => known.Fingerprint == peer.Fingerprint);
+            if (index < 0 && onlyKnown)
+                return null;
             if (index >= 0 && _peers[index] == peer)
                 return peer;
 
@@ -1189,12 +1435,14 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
     // Kendini tanıtır ve tek bir istek yollar. Başarısızsa kullanıcıya gösterilecek nedeni döndürür.
     async Task<string?> ExchangeAsync(PeerComputer peer, string command, string value)
     {
+        if (peer.Outdated)
+            return OutdatedMessage;
         try
         {
             await using var link = await OpenAsync(peer, LinkProtocol.PeerStream);
             using var limit = new CancellationTokenSource(ConnectLimit);
 
-            foreach (var line in new[] { $"intro {Encoded(ownCode)}", $"{command} {Encoded(value)}" })
+            foreach (var line in new[] { $"intro {Encoded(CodeFor(peer.IssuedToken!))}", $"{command} {Encoded(value)}" })
             {
                 await link.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"), limit.Token);
                 await link.FlushAsync(limit.Token);
@@ -1213,6 +1461,8 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
     // Yanıtında veri dönen istek: "ok <base64>". Başarısızsa nedeni döner.
     async Task<(string? Failure, string? Payload)> QueryAsync(PeerComputer peer, string command, string value)
     {
+        if (peer.Outdated)
+            return (OutdatedMessage, null);
         try
         {
             await using var link = await OpenAsync(peer, LinkProtocol.PeerStream);
@@ -1220,7 +1470,7 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
 
             // Yanıt megabaytlarca olabilir (panodaki resim, klasör listesi): tamponlu okunur.
             var lines = new LineBuffer(link);
-            await link.WriteAsync(Encoding.UTF8.GetBytes($"intro {Encoded(ownCode)}\n"), limit.Token);
+            await link.WriteAsync(Encoding.UTF8.GetBytes($"intro {Encoded(CodeFor(peer.IssuedToken!))}\n"), limit.Token);
             await link.FlushAsync(limit.Token);
             var intro = await lines.ReadLineAsync(LineReader.SmallLimit * 8, limit.Token);
             if (intro != "ok")
@@ -1274,6 +1524,13 @@ sealed class ComputerPeers(Permissions permissions, string ownCode, bool dryRun)
     }
 
     public static bool IsLinkFailure(Exception e) => LinkProtocol.IsDisconnect(e) || e is AuthenticationException or ArgumentException;
+
+    // 4.33'ten önceki eşleşme: karşı bilgisayar telefonun anahtarıyla bağlanıyor. Bilgisayarlara artık o anahtarla bir şey
+    // verilmez; karşıda yeniden eşleşmek gerektiği yazsın diye ilk isteğe bu cevap gider.
+    public static Task RefuseOutdatedAsync(Stream stream, CancellationToken cancel) =>
+        ReplyAsync(stream, "err " + Encoded(
+            "Karşı bilgisayardaki Köprü güncellendi ve bilgisayarlar arası eşleşme değişti. Bu bilgisayarda da Köprü'yü " +
+            "güncelleyin, sonra o bilgisayarı listeden silip yeniden ekleyin."), cancel);
 
     static async Task ReplyAsync(Stream stream, string line, CancellationToken cancel)
     {

@@ -8,13 +8,15 @@ import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 
 // koprutv://... bağlantılarını karşılar. Telefon ve bilgisayar bunları televizyonun kendi kumanda bağlantısından açtırır;
 // ekranda görünür bir şey kalmaz, televizyon önceki görüntüsüne döner.
 //   open  : arka plan hizmetini başlatır.
-//   share : Android'in ekran paylaşımı izin penceresini açar; izin verilirse paylaşım arka planda başlar.
-//   pair  : eşleşme kodunun göründüğü ana ekranı açar.
+//   share : Android'in ekran paylaşımı izin penceresini açar; izin verilirse paylaşım arka planda başlar. Pencere
+//           üst üste açtırılıp kullanıcı bıktırılmasın diye en çok 30 saniyede bir açılır (ana ekrandaki düğme hariç).
+//   pair  : ana ekranı açar; eşleşme istekleri bundan sonraki 2 dakika kabul edilir (bkz. Pairings.isOpen).
 //   pointer: telefondan fare kapalıysa Erişilebilirlik ayarını açar.
 //   app/<paket>: o uygulamayı açar. settings/<sayfa>: ayar ekranını açar (wifi, bluetooth, sound, display, apps…).
 class LinkActivity : Activity() {
@@ -27,6 +29,7 @@ class LinkActivity : Activity() {
         when (intent?.data?.host) {
             SHARE -> requestCapture()
             PAIR -> {
+                Pairings.linkOpened()
                 startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 finish()
             }
@@ -77,10 +80,14 @@ class LinkActivity : Activity() {
     }
 
     private fun requestCapture() {
-        if (TvState.sharing) {
+        val now = SystemClock.elapsedRealtime()
+        val fromScreen = intent?.getBooleanExtra(EXTRA_FROM_SCREEN, false) == true
+        val last = lastShareAt
+        if (TvState.sharing || (!fromScreen && last != 0L && now - last < SHARE_INTERVAL_MS)) {
             finish()
             return
         }
+        lastShareAt = now
         val manager = getSystemService(MediaProjectionManager::class.java)
         // Android 14'ten beri pencere "tek uygulama / tüm ekran" diye sorabiliyor; tüm ekran istenir.
         val request = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -112,6 +119,13 @@ class LinkActivity : Activity() {
         const val POINTER = "pointer"
         const val APP = "app"
         const val SETTINGS = "settings"
+
+        // Ana ekrandaki "Ekran paylaşımını başlat" düğmesi: kumandayla basılır, 30 saniye sınırına takılmaz.
+        // (Telefon ve bilgisayarın açtırdığı bağlantılar sadece adres taşır, bunu taşıyamaz.)
+        const val EXTRA_FROM_SCREEN = "com.muhammed.kopru.tv.FROM_SCREEN"
+        private const val SHARE_INTERVAL_MS = 30_000L
+
+        @Volatile private var lastShareAt = 0L
 
         // Telefondan fare için. Ayar ekranı bulunamazsa Köprü TV'nin ana ekranı açılır (orada nasıl açılacağı yazar).
         fun openAccessibilitySettings(context: Context) {
