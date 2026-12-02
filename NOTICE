@@ -1,0 +1,24 @@
+Köprü
+Copyright 2026 Muhammed Enes Öztürk
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The name "Köprü", the Köprü and Köprü TV logos and app icons are not covered by
+this license and may not be used to identify modified or redistributed versions.
+
+This product uses the following third-party libraries:
+
+Windows program (pc/)
+  - NAudio.Wasapi 2.2.1          MIT License         https://github.com/naudio/NAudio
+  - QRCoder 1.6.0                MIT License         https://github.com/codebude/QRCoder
+  - Vortice.Direct3D11 3.8.3     MIT License         https://github.com/amerkoleci/Vortice.Windows
+  - .NET, ASP.NET Core, WPF      MIT License         https://github.com/dotnet
+
+Android phone app (android/)
+  - ZXing core 3.5.3             Apache License 2.0  https://github.com/zxing/zxing
+  - Material Components 1.12.0   Apache License 2.0  https://github.com/material-components/material-components-android
+    (and the AndroidX libraries it depends on, Apache License 2.0)
+
+The Google TV remote control client (Android TV Remote protocol v2) was written from scratch,
+using the protocol description in https://github.com/tronikos/androidtvremote2 (Apache License 2.0)
+as a reference.
