@@ -4,6 +4,8 @@
 
 <p align="center">Android telefonu Windows bilgisayara ve Google TV'ye bağlar: mikrofon, kamera, kumanda, ekran ve dosya paylaşımı.</p>
 
+<p align="center"><b>Türkçe</b> | <a href="README.en.md">English</a></p>
+
 ---
 
 ## Neler yapar
@@ -16,11 +18,12 @@
 - **Dosya ve pano:** Dosya gönderme (kalan süreyle), telefondaki bir klasörü bilgisayara açma, pano eşitleme.
 - **Bildirimler, arama ve SMS:** Telefon bildirimleri, gelen aramalar ve SMS'ler bilgisayarda (isteğe bağlı, kapalı başlar).
 - **Bilgisayarlar arası:** Ağdaki Köprü'leri bulma, fareyi kenardan diğer bilgisayara geçirme, sürükle bırak dosya.
-- **Google TV:** Televizyonu telefondan ve bilgisayardan kumanda etme; Köprü TV ile televizyon ekranını görme.
+- **Google TV:** Televizyonu telefondan ve bilgisayardan kumanda gibi, hatta fare gibi yönetme; Köprü TV ile
+  televizyon ekranını görme.
 
-Bağlantı Wi-Fi, USB, Bluetooth ya da internet (kullanıcının kendi tüneli) üzerinden kurulur. Cihazlar QR kod ya da
-eşleşme koduyla bir kez eşleşir, bağlantılar TLS ile şifrelidir. Hesap, reklam ve takip yok; veriler sadece eşleşmiş
-cihazlar arasında gider.
+Bağlantı Wi-Fi, USB, Bluetooth ya da internet (kullanıcının kendi tüneli) üzerinden kurulur. Cihazlar bir kez eşleşir:
+QR kodla ya da iki ekranda aynı görünen altı haneli sayıyı onaylayarak. Bağlantılar TLS ile şifrelidir ve eşleşmede
+alınan sertifikaya sabitlenir. Hesap, reklam ve takip yok; veriler sadece eşleşmiş cihazlar arasında gider.
 
 ## Ekran görüntüleri
 
@@ -30,13 +33,17 @@ cihazlar arasında gider.
   <img src="docs/ekranlar/bilgisayar-bilgisayarlar.png" width="32%" alt="Windows programı: Bilgisayarlar arası fare ve klavye geçişi">
 </p>
 
-### In English
+## İndirme
 
-Köprü ("bridge" in Turkish) connects an Android phone to a Windows PC and a Google TV: the phone becomes the PC's
-microphone and webcam, a touchpad and keyboard, a remote for the PC and the TV, a second screen viewer, and a file and
-clipboard bridge. It works over Wi-Fi, USB, Bluetooth or the user's own internet tunnel. Devices pair once (QR code or
-an on-screen approval with a matching six-digit number); all connections are TLS-encrypted and pinned. No accounts,
-no ads, no tracking: data only travels between your own paired devices. The UI is in Turkish.
+En son sürüm [Releases](https://github.com/Mhmdztrk/kopru/releases/latest) sayfasında:
+
+| Dosya | Nereye | Gerekenler |
+|---|---|---|
+| `Kopru-<sürüm>.exe` | Windows bilgisayar | Windows 10/11, [.NET 10 Masaüstü Çalışma Zamanı](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| `Kopru-<sürüm>.apk` | Android telefon | Android 8.0 ve üstü |
+| `KopruTV-<sürüm>.apk` | Google TV / Android TV (isteğe bağlı) | Televizyon ekranını görmek ve fareyle yönetmek için |
+
+Dosyalar henüz kod imzası taşımıyor: Windows SmartScreen ve Android onay sorabilir.
 
 ## Klasörler
 
@@ -46,8 +53,10 @@ no ads, no tracking: data only travels between your own paired devices. The UI i
 | [`android/`](android) | Telefon uygulaması (`app.kopru`) | Kotlin, Android 8.0+ (hedef Android 16) |
 | [`tv/`](tv) | Köprü TV, Google TV uygulaması (`app.kopru.tv`) | Kotlin, Android TV 8.0+ |
 | [`play/`](play) | Google Play beyanları ve gizlilik politikası | Markdown, HTML |
+| [`docs/`](docs) | Ağ üzerinden eşleşme protokolü, ekran görüntüleri | Markdown |
 
-Televizyon tarafının tasarımı ve iletişim biçimi: [`tv/TASARIM.md`](tv/TASARIM.md).
+Televizyon tarafının tasarımı ve iletişim biçimi: [`tv/TASARIM.md`](tv/TASARIM.md). Ağ üzerinden eşleşme:
+[`docs/eslesme.md`](docs/eslesme.md).
 
 ## Derleme
 
@@ -108,6 +117,3 @@ atıflar [`NOTICE`](NOTICE) dosyasındadır.
 
 "Köprü" adı, Köprü ve Köprü TV logoları ve uygulama simgeleri bu lisansın kapsamında değildir: değiştirilmiş ya da
 yeniden dağıtılan sürümler başka bir ad ve simgeyle yayınlanmalıdır.
-
-*The code is licensed under the [Apache License 2.0](LICENSE). The "Köprü" name and logos are not covered by the
-license; modified or redistributed versions must use a different name and icon.*
