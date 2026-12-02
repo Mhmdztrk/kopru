@@ -22,6 +22,14 @@ Bağlantı Wi-Fi, USB, Bluetooth ya da internet (kullanıcının kendi tüneli) 
 eşleşme koduyla bir kez eşleşir, bağlantılar TLS ile şifrelidir. Hesap, reklam ve takip yok; veriler sadece eşleşmiş
 cihazlar arasında gider.
 
+## Ekran görüntüleri
+
+<p align="center">
+  <img src="docs/ekranlar/bilgisayar-mikrofon.png" width="32%" alt="Windows programı: Mikrofon sayfası">
+  <img src="docs/ekranlar/bilgisayar-telefon.png" width="32%" alt="Windows programı: Telefon sayfası">
+  <img src="docs/ekranlar/bilgisayar-bilgisayarlar.png" width="32%" alt="Windows programı: Bilgisayarlar arası fare ve klavye geçişi">
+</p>
+
 ### In English
 
 Köprü ("bridge" in Turkish) connects an Android phone to a Windows PC and a Google TV: the phone becomes the PC's
